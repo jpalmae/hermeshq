@@ -17,6 +17,8 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: croniter
         update-types: ["version-update:semver-major"]
+      - dependency-name: httpx
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   # Frontend npm deps
   - package-ecosystem: npm
