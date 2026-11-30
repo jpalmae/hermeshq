@@ -61,6 +61,11 @@ _PROC_AJENO = re.compile(
     r"^/proc/(?P<pid>\d+|self|thread-self)(?:/task/\d+)?/(?P<que>environ|mem|root|cwd|fd|fdinfo|maps|map_files)(?:/|$)"
 )
 _AGENTE_EN_COMANDO = re.compile(r"(?<![A-Za-z0-9_-])(agent-[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}|agent-[A-Za-z0-9-]*\*)")
+_RAIZ_PROPIA = re.compile(rf"^/proc/(?:self|thread-self|{os.getpid()})(?:/task/\d+)?/root(?=/|$)")
+
+
+def _sin_raiz_propia(path: str) -> str:
+    return os.path.normpath(_RAIZ_PROPIA.sub("/", path, count=1))
 
 
 def _proceso_ajeno(absolute: str) -> str | None:
@@ -74,12 +79,12 @@ def blocked(value, root: str, own: str, cwd: str) -> str | None:
     text = _as_text(value)
     if not text:
         return None
-    absolute = os.path.normpath(text if text.startswith("/") else os.path.join(cwd, text))
+    absolute = _sin_raiz_propia(os.path.normpath(text if text.startswith("/") else os.path.join(cwd, text)))
     ajeno = _proceso_ajeno(absolute)
     if ajeno:
         return ajeno
     try:
-        real = os.path.realpath(absolute)
+        real = _sin_raiz_propia(os.path.realpath(absolute))
     except OSError:
         real = absolute
     for candidata in (absolute, real):

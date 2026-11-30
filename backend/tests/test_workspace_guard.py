@@ -133,6 +133,13 @@ class TestElusionesConocidas(unittest.TestCase):
     def test_proc_self_root_lleva_a_otro_agente(self):
         self.assertEqual(self._bloq(f"/proc/self/root{self.other}/secreto.txt"), self.other.name)
 
+    def test_la_raiz_propia_no_deja_pasar_archivos_de_otro_proceso(self):
+        self.assertEqual(self._bloq("/proc/self/root/proc/1/environ"), "proceso 1")
+        self.assertEqual(self._bloq(f"/proc/{os.getpid()}/root{self.other}/secreto.txt"), self.other.name)
+        self.assertEqual(self._bloq(f"/proc/thread-self/root{self.other}/secreto.txt"), self.other.name)
+        self.assertIsNone(self._bloq("/proc/self/root/proc/self/status"))
+        self.assertIsNone(self._bloq("/proc/self/root"))
+
     def test_symlink_fuera_de_la_raiz_hacia_otro_agente(self):
         atajo = Path(self.tmp.name) / "atajo"
         atajo.symlink_to(self.other)
