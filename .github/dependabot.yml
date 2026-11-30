@@ -14,9 +14,9 @@ updates:
           - minor
     ignore:
       - dependency-name: pypdf
-        versions: ["7.x"]
+        update-types: ["version-update:semver-major"]
       - dependency-name: croniter
-        versions: ["7.x"]
+        update-types: ["version-update:semver-major"]
 
   # Frontend npm deps
   - package-ecosystem: npm
@@ -31,15 +31,15 @@ updates:
           - minor
     ignore:
       - dependency-name: msw
-        versions: ["3.x"]
+        update-types: ["version-update:semver-major"]
       - dependency-name: eslint
-        versions: ["10.x"]
+        update-types: ["version-update:semver-major"]
       - dependency-name: vite
-        versions: ["8.x"]
-      - dependency-name: "@vitejs/plugin-react"
-        versions: ["6.x"]
+        update-types: ["version-update:semver-major"]
+      - dependency-name: @vitejs/plugin-react
+        update-types: ["version-update:semver-major"]
       - dependency-name: jsdom
-        versions: ["31.x"]
+        update-types: ["version-update:semver-major"]
 
   # WhatsApp bridge npm deps
   - package-ecosystem: npm
@@ -49,9 +49,9 @@ updates:
     open-pull-requests-limit: 3
     ignore:
       - dependency-name: express
-        versions: ["5.x"]
+        update-types: ["version-update:semver-major"]
       - dependency-name: pino
-        versions: ["10.x"]
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions
   - package-ecosystem: github-actions
