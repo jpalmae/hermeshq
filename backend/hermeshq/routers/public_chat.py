@@ -327,16 +327,16 @@ async def send_message(
                         for att in (attachments or [])
                         if att.get("file_id")
                     ]
+                    await service.save_assistant_message(session_id, full_response)
                     yield (
                         "data: "
                         f"{json.dumps({'type': 'done', 'content': texto_canal, 'attachments': safe_attachments})}"
                         "\n\n"
                     )
-                    await service.save_assistant_message(session_id, full_response)
                     break
                 elif event_type == "cancelled":
-                    yield f"data: {json.dumps({'type': 'done', 'content': data, 'attachments': []})}\n\n"
                     await service.save_assistant_message(session_id, data)
+                    yield f"data: {json.dumps({'type': 'done', 'content': data, 'attachments': []})}\n\n"
                     break
                 elif event_type == "error":
                     yield f"data: {json.dumps({'type': 'error', 'content': data})}\n\n"
