@@ -3511,9 +3511,15 @@ def _archivo_existe(ruta: str, cwd: str | None) -> bool:
     if not ruta or _RUTA_DE_PC.match(ruta):
         return False
     candidato = Path(ruta)
-    if candidato.is_file():
-        return True
-    return bool(cwd) and (Path(cwd) / ruta).is_file()
+    try:
+        if candidato.is_file():
+            return True
+    except PermissionError:
+        pass
+    try:
+        return bool(cwd) and (Path(cwd) / ruta).is_file()
+    except PermissionError:
+        return False
 
 
 _REVISOR_HTML = (
