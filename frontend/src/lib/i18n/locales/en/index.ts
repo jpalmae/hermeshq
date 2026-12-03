@@ -2,6 +2,7 @@ import account from "./account";
 import agent from "./agent";
 import agentBuilder from "./agentBuilder";
 import agents from "./agents";
+import board from "./board";
 import audit from "./audit";
 import common from "./common";
 import comms from "./comms";
@@ -26,6 +27,7 @@ const en: Record<string, string> = {
   ...agentBuilder,
   ...agents,
   ...audit,
+  ...board,
   ...common,
   ...comms,
   ...dashboard,

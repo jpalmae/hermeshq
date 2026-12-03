@@ -58,6 +58,14 @@ def _check_requirements():
     )
 
 
+def _board_tasks_path(args):
+    filtros = {
+        clave: args.get(clave) for clave in ("channel_id", "estado", "limit") if args.get(clave) not in (None, "")
+    }
+    query = urllib.parse.urlencode(filtros) if filtros else ""
+    return "/control/board/tasks" + (f"?{query}" if query else "")
+
+
 def _payload_handler(method: str, path_builder, *, required: list[str] | None = None, payload_builder=None):
     def handler(args, **_kwargs):
         required_fields = required or []
@@ -88,6 +96,7 @@ ACCIONES_QUE_PIDEN_CONFIRMACION = frozenset(
         "hq_control_delete_provider",
         "hq_control_delete_secret",
         "hq_control_delete_schedule",
+        "hq_control_board_cancel_task",
         "hq_control_create_schedule",
         "hq_control_update_schedule",
         "hq_control_archive_agent",
@@ -1088,6 +1097,106 @@ def register(ctx):
             "parameters": {"type": "object", "properties": {}},
             "handler": _payload_handler("GET", lambda args: "/control/ssh/destinations"),
             "emoji": "🔐",
+        },
+        {
+            "name": "hq_control_board_list_channels",
+            "description": "List shared work channels: id, slug, name, member agents and users, and how many tasks are open.",
+            "parameters": {"type": "object", "properties": {}},
+            "handler": _payload_handler("GET", lambda args: "/control/board/channels"),
+            "emoji": "🗂️",
+        },
+        {
+            "name": "hq_control_board_create_channel",
+            "description": "Create a shared work channel. Only member agents receive its tasks; an agent that is stopped will not take work until it is started.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Channel name."},
+                    "description": {"type": "string", "description": "What the channel is for."},
+                    "agent_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Ids of the agents that take its tasks.",
+                    },
+                    "user_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Ids of the users who can see it.",
+                    },
+                },
+                "required": ["name"],
+            },
+            "handler": _payload_handler(
+                "POST",
+                lambda args: "/control/board/channels",
+                required=["name"],
+            ),
+            "emoji": "➕",
+        },
+        {
+            "name": "hq_control_board_set_agents",
+            "description": "Replace the member agents of a shared work channel with the given list.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "channel_id": {"type": "string", "description": "Channel id."},
+                    "ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Agent ids that remain members.",
+                    },
+                },
+                "required": ["channel_id", "ids"],
+            },
+            "handler": _payload_handler(
+                "PUT",
+                lambda args: f"/control/board/channels/{args['channel_id']}/agents",
+                required=["channel_id", "ids"],
+            ),
+            "emoji": "👥",
+        },
+        {
+            "name": "hq_control_board_list_tasks",
+            "description": "List shared board tasks, optionally filtered by channel and status (ready, assigned, in_progress, blocked, done, failed, cancelled).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "channel_id": {"type": "string", "description": "Channel id."},
+                    "estado": {"type": "string", "description": "Task status."},
+                    "limit": {"type": "integer", "description": "How many tasks to list (default 50)."},
+                },
+            },
+            "handler": _payload_handler(
+                "GET",
+                _board_tasks_path,
+            ),
+            "emoji": "📋",
+        },
+        {
+            "name": "hq_control_board_cancel_task",
+            "description": "Cancel a shared board task that has not finished.",
+            "parameters": {
+                "type": "object",
+                "properties": {"task_id": {"type": "string", "description": "Board task id."}},
+                "required": ["task_id"],
+            },
+            "handler": _payload_handler(
+                "POST", lambda args: f"/control/board/tasks/{args['task_id']}/cancel", required=["task_id"]
+            ),
+            "emoji": "🚫",
+        },
+        {
+            "name": "hq_control_board_requeue_task",
+            "description": "Send a failed shared board task back to the ready list for a new round of attempts.",
+            "parameters": {
+                "type": "object",
+                "properties": {"task_id": {"type": "string", "description": "Board task id."}},
+                "required": ["task_id"],
+            },
+            "handler": _payload_handler(
+                "POST", lambda args: f"/control/board/tasks/{args['task_id']}/requeue", required=["task_id"]
+            ),
+            "emoji": "🔁",
         },
     ]
 
