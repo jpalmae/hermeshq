@@ -10,7 +10,7 @@ ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build
 
-FROM mirror.gcr.io/library/nginx:1.30-alpine
+FROM mirror.gcr.io/library/nginx:1.30-alpine3.23
 
 RUN apk upgrade --no-cache
 
