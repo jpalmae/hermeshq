@@ -128,13 +128,16 @@ RUN apt-get update && apt-get upgrade -y \
     && apt-get update && apt-get install -y --no-install-recommends nodejs \
     && npm install --global npm@12.0.2 --no-audit --no-fund \
     && npm install --prefix /tmp/npm-security-deps --omit=dev --no-save --no-audit --no-fund \
-       brace-expansion@5.0.12 ip-address@10.3.1 tar@7.5.21 undici@6.29.1 \
+       brace-expansion@5.0.12 ip-address@10.3.1 tar@8.1.2 undici@8.14.0 cross-spawn@8.0.0 \
     && cp -a /tmp/npm-security-deps/node_modules/brace-expansion/. \
        /usr/lib/node_modules/npm/node_modules/brace-expansion/ \
     && cp -a /tmp/npm-security-deps/node_modules/ip-address/. \
        /usr/lib/node_modules/npm/node_modules/ip-address/ \
     && cp -a /tmp/npm-security-deps/node_modules/tar/. \
        /usr/lib/node_modules/npm/node_modules/tar/ \
+    && mkdir -p /usr/lib/node_modules/npm/node_modules/cross-spawn \
+    && cp -a /tmp/npm-security-deps/node_modules/cross-spawn/. \
+       /usr/lib/node_modules/npm/node_modules/cross-spawn/ \\
     && cp -a /tmp/npm-security-deps/node_modules/undici/. \
        /usr/lib/node_modules/npm/node_modules/undici/ \
     && rm -rf /tmp/npm-security-deps \
