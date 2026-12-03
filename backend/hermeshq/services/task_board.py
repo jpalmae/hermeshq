@@ -45,3 +45,9 @@ async def sync_board_with_runtime(session, task_id: str, status: str | None) -> 
             board_order=next_board_order(),
         )
     )
+    task = await session.get(Task, task_id)
+    metadata = task.metadata_json if task is not None else None
+    if isinstance(metadata, dict) and metadata.get("board_task_id"):
+        from hermeshq.services import board_assigner
+
+        board_assigner.notify()

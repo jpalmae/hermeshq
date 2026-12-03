@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 INITIAL_MIGRATION = BACKEND_DIR / "hermeshq/alembic/versions/d39fa7cf25af_initial_schema_from_models.py"
-HEAD_REVISION = "e1a2b3c4d5f8"
+HEAD_REVISION = "f2b3c4d5e6f7"
 LEGACY_HEAD_REVISION = "q1r2s3t4u5v6"
 
 

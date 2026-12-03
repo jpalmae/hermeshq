@@ -1,0 +1,599 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+from conftest import requires_database
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+
+from hermeshq.core.security import get_current_user, require_admin
+from hermeshq.database import get_db_session
+from hermeshq.models.agent import Agent
+from hermeshq.models.audit_log import AuditLog
+from hermeshq.models.board import BoardChannel, BoardTask
+from hermeshq.models.node import Node
+from hermeshq.models.task import Task
+from hermeshq.models.user import User
+from hermeshq.routers import board as board_router
+from hermeshq.services import admision, board, board_assigner
+from hermeshq.services.board import BoardError
+from hermeshq.services.task_lanes import task_class
+
+pytestmark = [pytest.mark.integration, requires_database]
+
+
+async def _usuario(db, nombre: str, rol: str = "user") -> User:
+    user = User(username=f"{nombre}-{uuid.uuid4().hex[:6]}", display_name=nombre.title(), password_hash="x", role=rol)
+    db.add(user)
+    await db.flush()
+    return user
+
+
+async def _agente(db, node: Node, nombre: str, *, status: str = "running") -> Agent:
+    agent = Agent(
+        node_id=node.id,
+        name=nombre,
+        slug=f"{nombre.lower()}-{uuid.uuid4().hex[:6]}",
+        workspace_path=f"/tmp/{nombre.lower()}",
+        status=status,
+    )
+    db.add(agent)
+    await db.flush()
+    return agent
+
+
+@pytest.fixture
+async def nodo(db_session) -> Node:
+    node = Node(name=f"board-{uuid.uuid4().hex[:6]}", hostname="board-node")
+    db_session.add(node)
+    await db_session.flush()
+    return node
+
+
+@pytest.fixture
+async def admin(db_session) -> User:
+    return await _usuario(db_session, "admin", rol="admin")
+
+
+async def _canal(
+    db, admin: User, agentes: list[Agent], usuarios: list[User] | None = None, nombre: str = "Operaciones"
+):
+    canal, _ = await board.create_channel(
+        db, name=nombre, agent_ids=[a.id for a in agentes], user_ids=[u.id for u in usuarios or []], actor=admin
+    )
+    await db.commit()
+    return canal
+
+
+async def _tarea(db, canal: BoardChannel, titulo: str, cuerpo: str = "", **extra) -> BoardTask:
+    tarea = await board.create_task(db, canal, title=titulo, body=cuerpo, creator_user=None, **extra)
+    await db.commit()
+    return tarea
+
+
+async def _deshacer(db, *objetos) -> None:
+    await db.rollback()
+    for objeto in objetos:
+        await db.refresh(objeto)
+
+
+async def _recargar(db, tarea: BoardTask) -> BoardTask:
+    await db.refresh(tarea)
+    return tarea
+
+
+async def _fallar_ejecucion(db, tarea: BoardTask, mensaje: str = "boom") -> None:
+    ejecucion = await db.get(Task, tarea.last_execution_task_id)
+    ejecucion.status = "failed"
+    ejecucion.error_message = mensaje
+    await db.commit()
+
+
+async def _acciones_de_auditoria(db, target_id: str) -> list[str]:
+    filas = await db.execute(
+        select(AuditLog.action).where(AuditLog.target_id == target_id).order_by(AuditLog.created_at)
+    )
+    return list(filas.scalars().all())
+
+
+class TestCanales:
+    async def test_miembros_toolset_y_acceso(self, db_session, nodo, admin) -> None:
+        miembro = await _usuario(db_session, "mia")
+        ajeno = await _usuario(db_session, "otro")
+        agente = await _agente(db_session, nodo, "Agente Uno")
+
+        canal, cambiados = await board.create_channel(
+            db_session, name="  Operaciones Ñandú ", agent_ids=[agente.id], user_ids=[miembro.id], actor=admin
+        )
+        await db_session.commit()
+
+        assert canal.slug == "operaciones-nandu"
+        assert cambiados == [agente]
+        assert board.BOARD_TOOLSET in agente.enabled_toolsets
+        assert await board.channel_agent_ids(db_session, canal.id) == [agente.id]
+        assert await board.channel_user_ids(db_session, canal.id) == [miembro.id]
+        assert await board.user_can_access(db_session, admin, canal.id)
+        assert await board.user_can_access(db_session, miembro, canal.id)
+        assert not await board.user_can_access(db_session, ajeno, canal.id)
+        assert [c.id for c in await board.visible_channels(db_session, ajeno)] == []
+        assert [c.id for c in await board.visible_channels(db_session, miembro)] == [canal.id]
+        assert await board.agent_channels(db_session, agente.id) == [canal]
+
+        with pytest.raises(BoardError) as sin_acceso:
+            await board.require_channel(db_session, ajeno, canal.id)
+        assert (sin_acceso.value.codigo, sin_acceso.value.status) == ("canal_inexistente", 404)
+
+        with pytest.raises(BoardError) as no_miembro:
+            await board.require_agent_member(db_session, uuid.uuid4(), canal.id)
+        assert no_miembro.value.status == 403
+
+        with pytest.raises(BoardError) as repetido:
+            await board.create_channel(db_session, name="Otro", slug=canal.slug)
+        assert repetido.value.status == 409
+        await db_session.rollback()
+
+        with pytest.raises(BoardError) as agente_malo:
+            await board.create_channel(db_session, name="Otro", agent_ids=[str(uuid.uuid4())])
+        assert agente_malo.value.status == 422
+        await db_session.rollback()
+
+    async def test_quitar_el_agente_retira_el_toolset(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        otro = await _canal(db_session, admin, [agente], nombre="Soporte")
+
+        cambiados = await board.set_channel_agents(db_session, canal, [], actor=admin)
+        await db_session.commit()
+        assert cambiados == []
+        assert board.BOARD_TOOLSET in agente.enabled_toolsets
+        assert await board.agent_channels(db_session, agente.id) == [otro]
+
+        cambiados = await board.set_channel_agents(db_session, otro, [], actor=admin)
+        await db_session.commit()
+        assert cambiados == [agente]
+        assert board.BOARD_TOOLSET not in agente.enabled_toolsets
+        assert await board.agent_channels(db_session, agente.id) == []
+
+    async def test_borrar_canal_exige_que_no_queden_tareas_vivas(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Pendiente")
+
+        with pytest.raises(BoardError) as vivas:
+            await board.delete_channel(db_session, canal, actor=admin)
+        assert vivas.value.status == 409
+        await _deshacer(db_session, admin, canal, agente, tarea)
+
+        await board.cancel(db_session, await _recargar(db_session, tarea), actor=admin)
+        await db_session.commit()
+        await board.delete_channel(db_session, canal, actor=admin)
+        await db_session.commit()
+        assert await board.get_channel(db_session, canal.id) is None
+        assert board.BOARD_TOOLSET not in agente.enabled_toolsets
+
+
+class TestTareas:
+    async def test_numera_por_canal_y_abre_el_hilo_con_el_pedido(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        miembro = await _usuario(db_session, "mia")
+
+        primera = await board.create_task(
+            db_session, canal, title=" Primera ", body="Cuerpo de la primera", creator_user=admin
+        )
+        segunda = await board.create_task(db_session, canal, title="Segunda", creator_user=miembro)
+        tercera = await board.create_task(db_session, canal, title="Delegada", creator_agent=agente)
+        await db_session.commit()
+
+        assert (primera.number, segunda.number, tercera.number) == (1, 2, 3)
+        assert canal.next_number == 4
+        hilo = await board.posts_of(db_session, primera.id)
+        assert [(p.kind, p.author_type, p.author_user_id, p.body) for p in hilo] == [
+            ("report", "user", admin.id, "Cuerpo de la primera")
+        ]
+        assert (await board.posts_of(db_session, tercera.id))[0].author_agent_id == agente.id
+        assert "board.task.create" in await _acciones_de_auditoria(db_session, primera.id)
+        assert "board.post.create" not in await _acciones_de_auditoria(db_session, primera.id)
+        assert await board.open_task_count(db_session, canal.id) == 3
+
+    async def test_dependencias_validaciones(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        otro_canal = await _canal(db_session, admin, [agente], nombre="Soporte")
+        primera = await _tarea(db_session, canal, "Primera")
+        segunda = await _tarea(db_session, canal, "Segunda", depends_on=[primera.id])
+        ajena = await _tarea(db_session, otro_canal, "Ajena")
+
+        assert [d.id for d in await board.dependencies_of(db_session, segunda.id)] == [primera.id]
+        assert [d.id for d in await board.unsatisfied_dependencies(db_session, segunda)] == [primera.id]
+        assert [d.id for d in await board.dependents_of(db_session, primera.id)] == [segunda.id]
+
+        with pytest.raises(BoardError) as ciclo:
+            await board.add_dependency(db_session, await _recargar(db_session, primera), segunda.id, actor=admin)
+        assert ciclo.value.codigo == "dependencia_ciclica"
+        await _deshacer(db_session, admin, primera, segunda, ajena)
+
+        with pytest.raises(BoardError) as misma:
+            await board.add_dependency(db_session, await _recargar(db_session, segunda), segunda.id, actor=admin)
+        assert misma.value.codigo == "dependencia_invalida"
+        await _deshacer(db_session, admin, primera, segunda, ajena)
+
+        with pytest.raises(BoardError) as de_otro_canal:
+            await board.add_dependency(db_session, await _recargar(db_session, segunda), ajena.id, actor=admin)
+        assert de_otro_canal.value.codigo == "dependencia_invalida"
+        await _deshacer(db_session, admin, primera, segunda, ajena)
+
+        with pytest.raises(BoardError) as repetida:
+            await board.add_dependency(db_session, await _recargar(db_session, segunda), primera.id, actor=admin)
+        assert repetida.value.codigo == "dependencia_repetida"
+        await _deshacer(db_session, admin, primera, segunda, ajena)
+
+        await board.remove_dependency(db_session, await _recargar(db_session, segunda), primera.id, actor=admin)
+        await db_session.commit()
+        assert await board.dependencies_of(db_session, segunda.id) == []
+
+        with pytest.raises(BoardError) as inexistente:
+            await board.remove_dependency(db_session, await _recargar(db_session, segunda), primera.id, actor=admin)
+        assert inexistente.value.status == 404
+
+    async def test_solo_se_edita_mientras_no_esta_asignada(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        otra = await _tarea(db_session, canal, "Otra")
+        tarea = await _tarea(db_session, canal, "Original", priority=8, labels=["a"])
+        tarea = await board.update_task(db_session, tarea, title="Cambiada", priority=1, actor=admin)
+        await db_session.commit()
+        assert (tarea.title, tarea.priority, tarea.labels) == ("Cambiada", 1, ["a"])
+
+        await board_assigner.assign(db_session, await _recargar(db_session, tarea), agente)
+        await db_session.commit()
+        with pytest.raises(BoardError) as editada:
+            await board.update_task(db_session, await _recargar(db_session, tarea), title="Ya no", actor=admin)
+        assert editada.value.status == 409
+        await _deshacer(db_session, admin, tarea, otra)
+        with pytest.raises(BoardError) as dependencia:
+            await board.add_dependency(db_session, await _recargar(db_session, tarea), otra.id, actor=admin)
+        assert dependencia.value.status == 409
+
+    async def test_una_tarea_creada_encima_de_una_fallida_nace_bloqueada(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        fallida = await _tarea(db_session, canal, "Fallida")
+        fallida.status = "failed"
+        await db_session.commit()
+        dependiente = await _tarea(db_session, canal, "Dependiente", depends_on=[fallida.id])
+        await db_session.commit()
+        assert dependiente.status == "blocked"
+        assert "#1" in dependiente.blocked_reason and "fallida" in dependiente.blocked_reason
+
+        libre = await _tarea(db_session, canal, "Libre")
+        await board.add_dependency(db_session, libre, fallida.id, actor=admin)
+        await db_session.commit()
+        assert libre.status == "blocked"
+
+
+class TestAsignador:
+    async def test_reparte_una_por_agente_y_refleja_la_ejecucion(self, db_session, nodo, admin) -> None:
+        uno = await _agente(db_session, nodo, "Agente Uno")
+        dos = await _agente(db_session, nodo, "Agente Dos")
+        canal = await _canal(db_session, admin, [uno, dos])
+        tareas = [await _tarea(db_session, canal, f"Tarea {n}", f"Cuerpo {n}") for n in (1, 2, 3)]
+
+        assert await board_assigner.assign_ready(db_session, 4) is True
+        await db_session.commit()
+
+        asignadas = {t.assigned_agent_id for t in tareas if t.status == "assigned"}
+        assert len(asignadas) == 2
+        assert asignadas == {uno.id, dos.id}
+        assert sum(t.status == "ready" for t in tareas) == 1
+        for tarea in tareas:
+            assert tarea.attempt_count == (1 if tarea.status == "assigned" else 0)
+        assert await board_assigner.assign_ready(db_session, 4) is False
+
+        primera = next(t for t in tareas if t.status == "assigned")
+        ejecucion = await db_session.get(Task, primera.last_execution_task_id)
+        assert ejecucion.agent_id == primera.assigned_agent_id
+        assert task_class(ejecucion) == admision.SEGUNDO_PLANO
+        assert "[Tablero #1]" in ejecucion.title and "Tarea 1" in ejecucion.title and "Cuerpo" in ejecucion.prompt
+        assert ejecucion.metadata_json["board_task_id"] == primera.id
+        assert [p.body for p in await board.posts_of(db_session, primera.id)][-1].startswith("Asignada a ")
+
+        ejecucion.status = "running"
+        await db_session.commit()
+        assert await board_assigner.reconcile(db_session) is True
+        assert (await _recargar(db_session, primera)).status == "in_progress"
+        assert await board_assigner.reconcile(db_session) is False
+
+        ejecucion.status = "completed"
+        ejecucion.response = "Resultado final"
+        await db_session.commit()
+        assert await board_assigner.reconcile(db_session) is True
+        primera = await _recargar(db_session, primera)
+        assert (primera.status, primera.result) == ("done", "Resultado final")
+        assert [p.kind for p in await board.posts_of(db_session, primera.id)] == ["report", "system", "result"]
+        assert "board.task.complete" in await _acciones_de_auditoria(db_session, primera.id)
+        assert await board_assigner.reconcile(db_session) is False
+
+        assert await board_assigner.assign_ready(db_session, 4) is True
+        await db_session.commit()
+        assert sum(t.status == "assigned" for t in tareas) == 2
+
+    async def test_un_fallo_reintenta_hasta_el_tope(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Delicada")
+
+        for intento in (1, 2):
+            await board_assigner.assign(db_session, await _recargar(db_session, tarea), agente)
+            await db_session.commit()
+            await _fallar_ejecucion(db_session, tarea, f"fallo {intento}")
+            assert await board_assigner.reconcile(db_session) is True
+            tarea = await _recargar(db_session, tarea)
+            assert (tarea.status, tarea.attempt_count, tarea.assigned_agent_id) == ("ready", intento, None)
+            assert f"Falló el intento {intento}" in (await board.posts_of(db_session, tarea.id))[-1].body
+
+        await board_assigner.assign(db_session, tarea, agente)
+        await db_session.commit()
+        await _fallar_ejecucion(db_session, tarea, "fallo 3")
+        assert await board_assigner.reconcile(db_session) is True
+        tarea = await _recargar(db_session, tarea)
+        assert (tarea.status, tarea.attempt_count) == ("failed", 3)
+        assert "Falló definitivamente tras 3 intentos" in (await board.posts_of(db_session, tarea.id))[-1].body
+        assert await board_assigner.reconcile(db_session) is False
+
+        await board.requeue(db_session, tarea, actor=admin)
+        await db_session.commit()
+        tarea = await _recargar(db_session, tarea)
+        assert (tarea.status, tarea.attempt_count, tarea.completed_at) == ("ready", 0, None)
+
+    async def test_si_la_ejecucion_desaparece_vuelve_a_la_lista(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Huérfana")
+        await board_assigner.assign(db_session, tarea, agente)
+        await db_session.commit()
+
+        await db_session.delete(await db_session.get(Task, tarea.last_execution_task_id))
+        await db_session.commit()
+        assert await board_assigner.reconcile(db_session) is True
+        assert (await _recargar(db_session, tarea)).status == "ready"
+
+    async def test_una_dependencia_fallida_bloquea_a_la_dependiente(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        primera = await _tarea(db_session, canal, "Primera")
+        segunda = await _tarea(db_session, canal, "Segunda", depends_on=[primera.id])
+
+        assert segunda.status == "ready"
+
+        for _ in range(3):
+            await board_assigner.assign(db_session, await _recargar(db_session, primera), agente)
+            await db_session.commit()
+            await _fallar_ejecucion(db_session, primera)
+            assert await board_assigner.reconcile(db_session) is True
+        await db_session.commit()
+        assert (await _recargar(db_session, primera)).status == "failed"
+        assert (await _recargar(db_session, segunda)).status == "blocked"
+        assert "#1" in segunda.blocked_reason
+
+        with pytest.raises(BoardError) as sigue_bloqueada:
+            await board.unblock(db_session, segunda, actor=admin)
+        assert sigue_bloqueada.value.codigo == "dependencia_fallida"
+        await _deshacer(db_session, admin, primera, segunda)
+
+        await board.requeue(db_session, await _recargar(db_session, primera), actor=admin)
+        segunda = await board.unblock(db_session, await _recargar(db_session, segunda), actor=admin)
+        await db_session.commit()
+        assert (primera.status, segunda.status) == ("ready", "ready")
+
+        await board_assigner.assign_ready(db_session, 4)
+        await db_session.commit()
+        assert primera.status == "assigned"
+        assert segunda.status == "ready"
+
+    async def test_el_candidato_es_un_agente_activo_y_libre(self, db_session, nodo, admin) -> None:
+        cargado = await _agente(db_session, nodo, "Agente Cargado")
+        libre = await _agente(db_session, nodo, "Agente Libre")
+        detenido = await _agente(db_session, nodo, "Agente Detenido", status="stopped")
+        archivado = await _agente(db_session, nodo, "Agente Archivado")
+        canal = await _canal(db_session, admin, [cargado, libre, detenido, archivado], nombre="Varios")
+        archivado.is_archived = True
+        db_session.add_all([Task(agent_id=cargado.id, prompt="chat"), Task(agent_id=cargado.id, prompt="otro")])
+        await db_session.commit()
+
+        pool = await board_assigner.candidates(db_session, canal.id)
+        assert [(a.id, pendientes) for a, pendientes in pool] == [(libre.id, 0), (cargado.id, 2)]
+
+        tarea = await _tarea(db_session, canal, "Reparto")
+        assert await board_assigner.assign_ready(db_session, 4) is True
+        await db_session.commit()
+        assert tarea.assigned_agent_id == libre.id
+        ocupado = await board_assigner.candidates(db_session, canal.id)
+        assert [a.id for a, _ in ocupado] == [cargado.id]
+
+        vacio = await _canal(db_session, admin, [], nombre="Vacío")
+        assert await board_assigner.candidates(db_session, vacio.id) == []
+
+
+class TestAgenteBloqueaYEntrega:
+    async def test_bloqueo_desbloqueo_y_entrega(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Con tropiezo")
+        await board_assigner.assign(db_session, tarea, agente)
+        await db_session.commit()
+
+        with pytest.raises(BoardError) as sin_motivo:
+            await board.block(db_session, tarea, "   ", actor_agent=agente)
+        assert sin_motivo.value.status == 422
+
+        tarea = await board.block(db_session, tarea, "Falta acceso al servidor", actor_agent=agente)
+        await db_session.commit()
+        assert (tarea.status, tarea.blocked_reason) == ("blocked", "Falta acceso al servidor")
+        assert (await board.posts_of(db_session, tarea.id))[-1].body == "⛔ Bloqueada: Falta acceso al servidor"
+
+        with pytest.raises(BoardError) as ya_bloqueada:
+            await board.block(db_session, tarea, "otra vez", actor_agent=agente)
+        assert ya_bloqueada.value.status == 409
+        await _deshacer(db_session, agente, tarea, admin)
+        with pytest.raises(BoardError) as no_activa:
+            await board.deliver(db_session, tarea, "Listo", actor_agent=agente)
+        assert no_activa.value.status == 409
+        await _deshacer(db_session, agente, tarea, admin)
+
+        await board.unblock(db_session, tarea, actor=admin)
+        await db_session.commit()
+        await board_assigner.assign_ready(db_session, 4)
+        await db_session.commit()
+        tarea = await _recargar(db_session, tarea)
+        assert (tarea.status, tarea.attempt_count) == ("assigned", 2)
+
+        with pytest.raises(BoardError) as vacio:
+            await board.deliver(db_session, tarea, " ", actor_agent=agente)
+        assert vacio.value.status == 422
+        await _deshacer(db_session, agente, tarea, admin)
+
+        tarea = await board.deliver(db_session, tarea, "Resuelto: era el disco", actor_agent=agente)
+        await db_session.commit()
+        assert (tarea.status, tarea.result) == ("done", "Resuelto: era el disco")
+        assert await board.has_result(db_session, tarea) is True
+
+        await _fallar_ejecucion(db_session, tarea, "falló después de entregar")
+        assert await board_assigner.reconcile(db_session) is False
+        assert (await _recargar(db_session, tarea)).status == "done"
+
+    async def test_cancelar(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Por cancelar")
+        await board_assigner.assign(db_session, tarea, agente)
+        await db_session.commit()
+
+        ejecucion = await board.cancel(db_session, tarea, actor=admin)
+        await db_session.commit()
+        assert ejecucion == tarea.last_execution_task_id
+        assert (await _recargar(db_session, tarea)).status == "cancelled"
+        assert await board.open_task_count(db_session, canal.id) == 0
+
+        with pytest.raises(BoardError) as ya_termino:
+            await board.cancel(db_session, tarea, actor=admin)
+        assert ya_termino.value.status == 409
+        await _deshacer(db_session, admin, tarea)
+        with pytest.raises(BoardError) as no_fallida:
+            await board.requeue(db_session, tarea, actor=admin)
+        assert no_fallida.value.status == 409
+
+    async def test_una_ejecucion_cancelada_cierra_la_tarea(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Cancelada por fuera")
+        await board_assigner.assign(db_session, tarea, agente)
+        await db_session.commit()
+        ejecucion = await db_session.get(Task, tarea.last_execution_task_id)
+        ejecucion.status = "cancelled"
+        await db_session.commit()
+        assert await board_assigner.reconcile(db_session) is True
+        assert (await _recargar(db_session, tarea)).status == "cancelled"
+
+
+def _app(db, usuario: User) -> FastAPI:
+    app = FastAPI()
+    app.include_router(board_router.router, prefix="/api")
+
+    async def _sesion() -> AsyncIterator:
+        yield db
+
+    app.dependency_overrides[get_db_session] = _sesion
+    app.dependency_overrides[get_current_user] = lambda: usuario
+    if usuario.role == "admin":
+        app.dependency_overrides[require_admin] = lambda: usuario
+    return app
+
+
+class TestRest:
+    async def test_ciclo_completo_por_la_api(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        miembro = await _usuario(db_session, "mia")
+        agente_id, miembro_id = agente.id, miembro.id
+        async with AsyncClient(transport=ASGITransport(app=_app(db_session, admin)), base_url="http://t") as c:
+            creado = await c.post(
+                "/api/board/channels",
+                json={"name": "Operaciones", "agent_ids": [agente_id], "user_ids": [miembro_id]},
+            )
+            assert creado.status_code == 201, creado.text
+            canal = creado.json()
+            assert canal["slug"] == "operaciones"
+            assert canal["agent_ids"] == [agente_id] and canal["open_tasks"] == 0
+
+            repetido = await c.post("/api/board/channels", json={"name": "Otro", "slug": "operaciones"})
+            assert repetido.status_code == 409
+            invalido = await c.post("/api/board/channels", json={"name": " "})
+            assert invalido.status_code == 422
+            await _deshacer(db_session, admin, agente, miembro)
+
+            canal_inexistente = await c.post("/api/board/channels/x/tasks", json={"title": "x"})
+            assert canal_inexistente.status_code == 404
+            await _deshacer(db_session, admin)
+            sin_titulo = await c.post(f"/api/board/channels/{canal['id']}/tasks", json={"title": " "})
+            assert sin_titulo.status_code == 422
+            await _deshacer(db_session, admin)
+            primera = await c.post(
+                f"/api/board/channels/{canal['id']}/tasks",
+                json={"title": "Primera", "body": "Revisar el servidor", "labels": ["red"]},
+            )
+            assert primera.status_code == 201, primera.text
+            t1 = primera.json()
+            assert (t1["number"], t1["status"], t1["labels"]) == (1, "ready", ["red"])
+            t1_orm = await board.get_task(db_session, t1["id"])
+
+            await c.post(f"/api/board/channels/{canal['id']}/tasks", json={"title": "Segunda"})
+            lista = await c.get(f"/api/board/channels/{canal['id']}/tasks", params={"estado": "ready"})
+            assert lista.json()["total"] == 2
+            assert [t["number"] for t in lista.json()["items"]] == [2, 1]
+
+            detalle = await c.get(f"/api/board/tasks/{t1['id']}")
+            assert detalle.status_code == 200
+            assert [p["kind"] for p in detalle.json()["posts"]] == ["report"]
+            assert detalle.json()["depends_on"] == [] and detalle.json()["waiting_for"] == []
+
+            editada = await c.patch(f"/api/board/tasks/{t1['id']}", json={"title": "Primera editada", "priority": 1})
+            assert (editada.status_code, editada.json()["title"], editada.json()["priority"]) == (
+                200,
+                "Primera editada",
+                1,
+            )
+
+            comentario = await c.post(f"/api/board/tasks/{t1['id']}/posts", json={"body": "  Ojo con el disco  "})
+            assert comentario.status_code == 201
+            assert (comentario.json()["author_type"], comentario.json()["author_name"]) == ("user", "Admin")
+
+            vacio = await c.post(f"/api/board/tasks/{t1['id']}/posts", json={"body": "   "})
+            assert vacio.status_code == 422
+            await _deshacer(db_session, admin, miembro)
+
+            agentes = await c.get(f"/api/board/channels/{canal['id']}/agents")
+            assert [a["id"] for a in agentes.json()] == [agente_id]
+            usuarios = await c.get(f"/api/board/channels/{canal['id']}/users")
+            assert [u["id"] for u in usuarios.json()] == [miembro_id]
+
+        await db_session.refresh(miembro)
+        async with AsyncClient(transport=ASGITransport(app=_app(db_session, miembro)), base_url="http://t") as c:
+            assert (await c.get("/api/board/channels")).status_code == 200
+            prohibido = await c.post("/api/board/channels", json={"name": "No puedo"})
+            assert prohibido.status_code == 403
+            miembros = await c.put(f"/api/board/channels/{canal['id']}/agents", json={"ids": []})
+            assert miembros.status_code == 403
+            cancelada = await c.post(f"/api/board/tasks/{t1['id']}/cancel")
+            assert cancelada.status_code == 403
+
+        await _deshacer(db_session, miembro, t1_orm)
+        ajeno = await _usuario(db_session, "ajeno")
+        async with AsyncClient(transport=ASGITransport(app=_app(db_session, ajeno)), base_url="http://t") as c:
+            assert (await c.get("/api/board/channels")).json() == []
+            assert (await c.get(f"/api/board/channels/{canal['id']}")).status_code == 404
+            assert (await c.get(f"/api/board/tasks/{t1['id']}")).status_code == 404
+            assert (await c.post(f"/api/board/tasks/{t1['id']}/posts", json={"body": "hola"})).status_code == 404
+            assert (await c.post(f"/api/board/channels/{canal['id']}/tasks", json={"title": "Mía"})).status_code == 404

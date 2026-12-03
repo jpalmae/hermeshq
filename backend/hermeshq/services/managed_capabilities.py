@@ -30,6 +30,12 @@ CORE_MANAGED_PLUGIN_CATALOG: list[dict] = [
         "standard_compatible": False,
     },
     {
+        "slug": "hermeshq_board",
+        "template_dir": "hermeshq_board",
+        "toolset": "hermeshq_board",
+        "standard_compatible": True,
+    },
+    {
         "slug": "hermeshq_documentos",
         "template_dir": "hermeshq_documentos",
         "toolset": "hermeshq_documentos",
