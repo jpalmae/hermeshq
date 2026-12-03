@@ -4871,52 +4871,82 @@ export interface components {
         };
         /** Body_speech_to_text_api_voice_stt_post */
         Body_speech_to_text_api_voice_stt_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_agent_avatar_api_agents__agent_id__avatar_post */
         Body_upload_agent_avatar_api_agents__agent_id__avatar_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_attachment_api_agents__agent_id__attachments_post */
         Body_upload_attachment_api_agents__agent_id__attachments_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_favicon_api_settings_branding_favicon_post */
         Body_upload_favicon_api_settings_branding_favicon_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_integration_package_api_integration_packages_upload_post */
         Body_upload_integration_package_api_integration_packages_upload_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_logo_api_settings_branding_logo_post */
         Body_upload_logo_api_settings_branding_logo_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_my_avatar_api_auth_me_avatar_post */
         Body_upload_my_avatar_api_auth_me_avatar_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_tui_skin_api_settings_tui_skin_post */
         Body_upload_tui_skin_api_settings_tui_skin_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_user_avatar_api_users__user_id__avatar_post */
         Body_upload_user_avatar_api_users__user_id__avatar_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_validate_instance_backup_api_backup_validate_post */
         Body_validate_instance_backup_api_backup_validate_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Passphrase */
             passphrase?: string | null;
