@@ -137,7 +137,7 @@ RUN apt-get update && apt-get upgrade -y \
        /usr/lib/node_modules/npm/node_modules/tar/ \
     && mkdir -p /usr/lib/node_modules/npm/node_modules/cross-spawn \
     && cp -a /tmp/npm-security-deps/node_modules/cross-spawn/. \
-       /usr/lib/node_modules/npm/node_modules/cross-spawn/ \\
+       /usr/lib/node_modules/npm/node_modules/cross-spawn/ \
     && cp -a /tmp/npm-security-deps/node_modules/undici/. \
        /usr/lib/node_modules/npm/node_modules/undici/ \
     && rm -rf /tmp/npm-security-deps \
