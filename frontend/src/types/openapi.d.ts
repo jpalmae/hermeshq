@@ -4856,7 +4856,10 @@ export interface components {
         };
         /** Body_restore_instance_backup_api_backup_restore_post */
         Body_restore_instance_backup_api_backup_restore_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /**
              * Mode
