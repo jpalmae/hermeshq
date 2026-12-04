@@ -52,6 +52,16 @@ export const boardEs = {
   "v2.boardCommentSend": "Comentar",
   "v2.boardCommentFailed": "No se pudo comentar",
   "v2.boardActionFailed": "No se pudo aplicar la acción",
+  "v2.boardActionUnblock": "Tarea desbloqueada: vuelve a la lista",
+  "v2.boardActionCancel": "Tarea cancelada",
+  "v2.boardActionRequeue": "Tarea devuelta a la lista",
+  "v2.boardDeleteChannelConfirm": "¿Borrar el canal «{name}»? Se pierden sus tareas terminadas y sus hilos.",
+  "v2.boardLoadMore": "Cargar más ({shown} de {total})",
+  "v2.boardTooMany": "Se muestran las {shown} tareas más recientes de {total}. Usa el filtro de estado para ver las demás.",
+  "v2.boardPostReport": "Pedido",
+  "v2.boardPostUpdate": "Avance",
+  "v2.boardPostSystem": "Sistema",
+  "v2.boardPostResult": "Resultado",
 } as const;
 
 export default boardEs;

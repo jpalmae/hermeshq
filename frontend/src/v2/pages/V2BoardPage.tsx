@@ -18,6 +18,15 @@ import { useI18n } from "../../lib/i18n";
 import { useRealtimeStore } from "../../stores/realtimeStore";
 
 const STATUS_ORDER = ["ready", "assigned", "in_progress", "blocked", "done", "failed", "cancelled"] as const;
+const ACTION_TOAST = { unblock: "v2.boardActionUnblock", cancel: "v2.boardActionCancel", requeue: "v2.boardActionRequeue" } as const;
+const POST_KIND_LABEL: Record<string, string> = {
+  report: "v2.boardPostReport",
+  update: "v2.boardPostUpdate",
+  system: "v2.boardPostSystem",
+  result: "v2.boardPostResult",
+};
+const PAGE_SIZE = 50;
+const PAGE_CAP = 200;
 
 function statusTone(status: string): "success" | "warning" | "error" | "neutral" | "info" {
   switch (status) {
@@ -59,6 +68,7 @@ export function V2BoardPage() {
   const [newTaskBody, setNewTaskBody] = useState("");
   const [newTaskPriority, setNewTaskPriority] = useState(5);
   const [newTaskDepends, setNewTaskDepends] = useState("");
+  const [limite, setLimite] = useState(PAGE_SIZE);
   const [comment, setComment] = useState("");
   const events = useRealtimeStore((state) => state.events);
 
@@ -69,7 +79,7 @@ export function V2BoardPage() {
     }
   }, [events, queryClient]);
 
-  const { data: tasksPage } = useBoardTasks(channelId || null, estado || undefined);
+  const { data: tasksPage } = useBoardTasks(channelId || null, estado || undefined, limite);
   const { data: detail } = useBoardTaskDetail(taskId);
 
   const agentMap = useMemo(() => new Map((agents ?? []).map((a) => [a.id, a])), [agents]);
@@ -80,7 +90,7 @@ export function V2BoardPage() {
   }, [channels, channelId]);
 
   const channel = channels?.find((c) => c.id === channelId) ?? null;
-  const tasks = tasksPage?.items ?? [];
+  const tasks = useMemo(() => tasksPage?.items ?? [], [tasksPage]);
   const tasksByStatus = useMemo(() => {
     const map = new Map<string, typeof tasks>();
     for (const status of STATUS_ORDER) map.set(status, []);
@@ -129,17 +139,13 @@ export function V2BoardPage() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const dependIds = depends
-      .map((num) => tasks.find((task) => task.number === Number(num)))
-      .filter((task): task is NonNullable<typeof task> => Boolean(task))
-      .map((task) => task.id);
     try {
       await createTask.mutateAsync({
         channelId,
         title: newTaskTitle,
         body: newTaskBody || undefined,
         priority: newTaskPriority,
-        depends_on: dependIds,
+        depends_on: depends,
       });
       v2toast.success(t("v2.boardTaskCreated"));
       setNewTaskTitle("");
@@ -154,7 +160,7 @@ export function V2BoardPage() {
   async function onAction(taskBoardId: string, action: "unblock" | "cancel" | "requeue") {
     try {
       await taskAction.mutateAsync({ taskId: taskBoardId, action });
-      v2toast.success(t(`v2.boardAction${action}`));
+      v2toast.success(t(ACTION_TOAST[action]));
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.boardActionFailed")));
     }
@@ -173,6 +179,7 @@ export function V2BoardPage() {
 
   async function onDeleteChannel() {
     if (!channel) return;
+    if (!window.confirm(t("v2.boardDeleteChannelConfirm", { name: channel.name }))) return;
     try {
       await deleteChannel.mutateAsync(channel.id);
       setChannelId("");
@@ -459,6 +466,20 @@ export function V2BoardPage() {
                       <p className="v2-empty-title">{t("v2.boardNoTasks")}</p>
                     </div>
                   )}
+                  {tasksPage && tasksPage.total > tasks.length && tasks.length < PAGE_CAP && (
+                    <button
+                      className="v2-btn v2-btn-secondary"
+                      style={{ alignSelf: "flex-start" }}
+                      onClick={() => setLimite((n) => Math.min(PAGE_CAP, n + PAGE_SIZE))}
+                    >
+                      {t("v2.boardLoadMore", { shown: tasks.length, total: tasksPage.total })}
+                    </button>
+                  )}
+                  {tasksPage && tasksPage.total > tasks.length && tasks.length >= PAGE_CAP && (
+                    <div className="v2-agent-meta">
+                      {t("v2.boardTooMany", { shown: tasks.length, total: tasksPage.total })}
+                    </div>
+                  )}
                 </div>
               </section>
             </div>
@@ -515,7 +536,8 @@ export function V2BoardPage() {
                       {detail.posts.map((post) => (
                         <div key={post.id} style={{ padding: "8px 12px", border: "1px solid var(--v2-border)", borderRadius: 8 }}>
                           <div className="v2-agent-meta">
-                            {post.author_name ?? post.author_type} · {post.kind} ·{" "}
+                            {post.author_name ?? post.author_type} ·{" "}
+                            {POST_KIND_LABEL[post.kind] ? t(POST_KIND_LABEL[post.kind]) : post.kind} ·{" "}
                             {new Date(post.created_at).toLocaleString()}
                           </div>
                           <p style={{ whiteSpace: "pre-wrap", fontSize: 13, marginTop: 4 }}>{post.body}</p>
@@ -523,7 +545,7 @@ export function V2BoardPage() {
                       ))}
                     </div>
                   </div>
-                  {["blocked", "ready"].includes(detail.status) && detail.status === "blocked" && (
+                  {detail.status === "blocked" && (
                     <button
                       className="v2-btn v2-btn-primary"
                       style={{ alignSelf: "flex-start" }}

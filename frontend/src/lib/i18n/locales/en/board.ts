@@ -52,6 +52,16 @@ export const boardEn = {
   "v2.boardCommentSend": "Comment",
   "v2.boardCommentFailed": "Could not comment",
   "v2.boardActionFailed": "Could not apply the action",
+  "v2.boardActionUnblock": "Task unblocked: back to the list",
+  "v2.boardActionCancel": "Task cancelled",
+  "v2.boardActionRequeue": "Task sent back to the list",
+  "v2.boardDeleteChannelConfirm": "Delete channel «{name}»? Its finished tasks and their threads are lost.",
+  "v2.boardLoadMore": "Load more ({shown} of {total})",
+  "v2.boardTooMany": "Showing the latest {shown} of {total} tasks. Use the status filter to see the rest.",
+  "v2.boardPostReport": "Request",
+  "v2.boardPostUpdate": "Progress",
+  "v2.boardPostSystem": "System",
+  "v2.boardPostResult": "Result",
 } as const;
 
 export default boardEn;

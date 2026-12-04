@@ -74,12 +74,12 @@ export function useBoardChannels() {
   });
 }
 
-export function useBoardTasks(channelId: string | null, estado?: string) {
+export function useBoardTasks(channelId: string | null, estado?: string, limite = 50) {
   return useQuery({
-    queryKey: ["board", "tasks", channelId, estado ?? ""],
+    queryKey: ["board", "tasks", channelId, estado ?? "", limite],
     queryFn: async () => {
       const { data } = await apiClient.get<BoardTaskPage>(`/board/channels/${channelId}/tasks`, {
-        params: estado ? { estado } : undefined,
+        params: { ...(estado ? { estado } : {}), limit: limite },
       });
       return data;
     },
