@@ -54,6 +54,7 @@ async def control_board_create_channel(
             slug=payload.slug,
             agent_ids=payload.agent_ids,
             user_ids=payload.user_ids,
+            actor=agent,
             avisos=avisos,
         )
         await _cerrar(request, db, avisos)

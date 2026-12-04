@@ -4,6 +4,9 @@ import asyncio
 import importlib.util
 import json
 import os
+import re
+import urllib.parse
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -13,6 +16,9 @@ from hermeshq.services.board import Avisos
 from hermeshq.services.task_lanes import task_class
 
 PLUGIN_PATH = Path(__file__).resolve().parents[1] / "hermeshq" / "plugin_templates" / "hermeshq_board" / "__init__.py"
+CONTROL_PATH = (
+    Path(__file__).resolve().parents[1] / "hermeshq" / "plugin_templates" / "hermeshq_control" / "__init__.py"
+)
 _spec = importlib.util.spec_from_file_location("hermeshq_board_plugin", PLUGIN_PATH)
 plugin = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(plugin)
@@ -72,6 +78,84 @@ class TestClaseDeTarea:
     def test_una_tarea_programada_sigue_siendo_cron(self) -> None:
         tarea = SimpleNamespace(metadata_json={"scheduled": True, "board_task_id": "t1"})
         assert task_class(tarea) == admision.CRON
+
+
+class _CtxDeControl:
+    def __init__(self) -> None:
+        self.tools: dict = {}
+
+    def register_tool(self, **kw) -> None:
+        self.tools[kw["name"]] = kw
+
+
+class TestToolsDelOperador:
+    def _tools_y_llamadas(self) -> tuple[dict, list]:
+        spec = importlib.util.spec_from_file_location("hq_control_tablero", CONTROL_PATH)
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        llamadas: list = []
+        modulo._api_request = lambda metodo, ruta, payload=None: (
+            llamadas.append((metodo, ruta, payload)) or json.dumps({"success": True})
+        )
+        modulo._con_confirmacion = lambda _nombre, handler: handler
+        ctx = _CtxDeControl()
+        modulo.register(ctx)
+        return ctx.tools, llamadas
+
+    def test_las_seis_tools_del_tablero_apuntan_a_rutas_reales_del_router_de_control(self) -> None:
+        from hermeshq.routers import board_control
+
+        canal, tarea = str(uuid.uuid4()), str(uuid.uuid4())
+        argumentos = {
+            "hq_control_board_list_channels": {},
+            "hq_control_board_create_channel": {"name": "Operaciones", "agent_ids": ["a1"], "user_ids": []},
+            "hq_control_board_set_agents": {"channel_id": canal, "ids": ["a1"]},
+            "hq_control_board_list_tasks": {"channel_id": canal, "estado": "ready", "limit": 5},
+            "hq_control_board_cancel_task": {"task_id": tarea},
+            "hq_control_board_requeue_task": {"task_id": tarea},
+        }
+        tools, llamadas = self._tools_y_llamadas()
+        del_tablero = sorted(nombre for nombre in tools if nombre.startswith("hq_control_board_"))
+        assert del_tablero == sorted(argumentos)
+        plantillas = [
+            (
+                metodo,
+                "".join(
+                    "[^/]+" if parte.startswith("{") else re.escape(parte)
+                    for parte in re.split(r"(\{\w+\})", ruta.path)
+                ),
+            )
+            for ruta in board_control.control_router.routes
+            for metodo in ruta.methods
+        ]
+        for nombre, args in argumentos.items():
+            assert json.loads(tools[nombre]["handler"](args))["success"] is True, nombre
+            metodo, ruta, _ = llamadas[-1]
+            camino = "/internal" + ruta.split("?")[0]
+            assert any(m == metodo and re.fullmatch(p, camino) for m, p in plantillas), (nombre, metodo, camino)
+
+        hechas = {nombre: llamadas[i] for i, nombre in enumerate(argumentos)}
+        assert set(hechas["hq_control_board_create_channel"][2]) == {"name", "agent_ids", "user_ids"}
+        assert hechas["hq_control_board_set_agents"][2]["ids"] == ["a1"]
+        consulta = urllib.parse.urlparse(hechas["hq_control_board_list_tasks"][1]).query
+        assert set(urllib.parse.parse_qs(consulta)) == {"channel_id", "estado", "limit"}
+
+    def test_una_tool_sin_un_campo_obligatorio_no_llama_al_api(self) -> None:
+        tools, llamadas = self._tools_y_llamadas()
+        for nombre, args in (
+            ("hq_control_board_create_channel", {"agent_ids": ["a1"]}),
+            ("hq_control_board_set_agents", {"ids": ["a1"]}),
+            ("hq_control_board_cancel_task", {"task_id": "  "}),
+            ("hq_control_board_requeue_task", {}),
+        ):
+            assert json.loads(tools[nombre]["handler"](args))["success"] is False, nombre
+        assert llamadas == []
+
+    def test_solo_cancelar_pide_confirmacion(self) -> None:
+        tools, _ = self._tools_y_llamadas()
+        del_tablero = {nombre for nombre in tools if nombre.startswith("hq_control_board_")}
+        con_confirmacion = {nombre for nombre in del_tablero if "confirmado_por_el_usuario" in str(tools[nombre])}
+        assert con_confirmacion == {"hq_control_board_cancel_task"}
 
 
 class TestPrompt:
@@ -343,6 +427,22 @@ class TestPlugin:
             plugin.hq_board_publicar_tool({"mensaje": "avance", "tarea": "3", "canal": "ops"})
         assert llamar.call_args_list[0].args == ("GET", "/control/board/tareas?canal=ops&numero=3")
         assert llamar.call_args_list[1].args == ("POST", "/control/board/tareas/t3/publicar", {"mensaje": "avance"})
+
+    def test_publicar_por_numero_con_un_canal_erroneo_nombra_los_suyos(self) -> None:
+        respuestas = [
+            {"success": False, "status_code": 404, "error": "El canal no existe"},
+            [{"slug": "ops", "name": "Operaciones"}, {"slug": "soporte", "name": "Soporte"}],
+        ]
+        with (
+            patch.dict(os.environ, {**ENTORNO, "HERMESHQ_TASK_PAYLOAD": ""}, clear=False),
+            patch.object(plugin, "_llamar", side_effect=respuestas) as llamar,
+        ):
+            resultado = json.loads(
+                plugin.hq_board_publicar_tool({"mensaje": "avance", "tarea": "#3", "canal": "Operaciones"})
+            )
+        assert resultado["success"] is False
+        assert "El canal no existe" in resultado["error"] and "Tus canales: ops, soporte." in resultado["error"]
+        assert [c.args[0] for c in llamar.call_args_list] == ["GET", "GET"]
 
     def test_la_peticion_lleva_las_credenciales_y_el_intento(self) -> None:
         respuesta = MagicMock()

@@ -254,7 +254,7 @@ async def create_channel(
     slug: str | None = None,
     agent_ids: list[str] | None = None,
     user_ids: list[str] | None = None,
-    actor: User | None = None,
+    actor: Actor = None,
     avisos: Avisos | None = None,
     ip: str | None = None,
 ) -> tuple[BoardChannel, list[Agent]]:
@@ -272,7 +272,7 @@ async def create_channel(
         slug=slug_final,
         name=nombre,
         description=(description or "").strip() or None,
-        created_by_user_id=actor.id if actor is not None else None,
+        created_by_user_id=actor.id if isinstance(actor, User) else None,
         next_number=1,
     )
     db.add(canal)
@@ -565,6 +565,15 @@ async def block_if_failed_dependency(db: AsyncSession, task: BoardTask) -> bool:
     return True
 
 
+async def _dependencia(db: AsyncSession, canal: BoardChannel, referencia: str) -> BoardTask | None:
+    numero = referencia.lstrip("#")
+    if numero.isdigit():
+        return await db.scalar(
+            select(BoardTask).where(BoardTask.channel_id == canal.id, BoardTask.number == int(numero))
+        )
+    return await get_task(db, referencia)
+
+
 async def create_task(
     db: AsyncSession,
     canal: BoardChannel,
@@ -583,8 +592,8 @@ async def create_task(
     if not titulo:
         raise BoardError("titulo_invalido", "La tarea necesita un título", 422)
     objetivos = []
-    for dep_id in dict.fromkeys(str(d).strip() for d in depends_on or [] if str(d).strip()):
-        objetivo = await get_task(db, dep_id)
+    for referencia in dict.fromkeys(str(d).strip() for d in depends_on or [] if str(d).strip()):
+        objetivo = await _dependencia(db, canal, referencia)
         if objetivo is None or objetivo.channel_id != canal.id:
             raise BoardError(
                 "dependencia_invalida",

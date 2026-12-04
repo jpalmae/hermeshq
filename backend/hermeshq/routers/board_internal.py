@@ -160,7 +160,10 @@ async def tareas(
 ) -> dict:
     from hermeshq.routers.board import _nombres, _tasks_read
 
-    canales = [await _canal_del_agente(db, agent, canal)] if canal else await board.agent_channels(db, agent.id)
+    try:
+        canales = [await _canal_del_agente(db, agent, canal)] if canal else await board.agent_channels(db, agent.id)
+    except BoardError as exc:
+        raise _http(exc) from exc
     ids = [c.id for c in canales]
     condiciones = [BoardTask.channel_id.in_(ids)] if ids else [func.false()]
     if estado:

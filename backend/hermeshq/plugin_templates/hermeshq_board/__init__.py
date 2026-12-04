@@ -131,7 +131,15 @@ def _resolver_tarea(args, canal: str) -> tuple[str | None, dict]:
         return None, {"success": False, "error": "Para usar el número indica también el canal."}
     params = urllib.parse.urlencode({"canal": canal, "numero": referencia})
     respuesta = _llamar("GET", f"/control/board/tareas?{params}")
-    tareas = respuesta.get("tareas") if isinstance(respuesta, dict) else None
+    if not isinstance(respuesta, dict) or "tareas" not in respuesta:
+        propios = ", ".join(sorted(str(c.get("slug")) for c in _canales()))
+        detalle = respuesta.get("error") if isinstance(respuesta, dict) else None
+        return None, {
+            "success": False,
+            "error": f"Canal «{canal}»: {detalle or 'no se pudo consultar'}"
+            + (f". Tus canales: {propios}." if propios else "."),
+        }
+    tareas = respuesta["tareas"]
     if not tareas:
         return None, {"success": False, "error": f"No encontré la tarea #{referencia} en el canal {canal}."}
     return str(tareas[0].get("id")), {}

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hermeshq.core.security import get_current_user, require_admin
 from hermeshq.database import get_db_session
+from hermeshq.models.activity import ActivityLog
 from hermeshq.models.agent import Agent
 from hermeshq.models.audit_log import AuditLog
 from hermeshq.models.base import utcnow
@@ -23,7 +24,7 @@ from hermeshq.models.task import Task
 from hermeshq.models.task_execution import TaskExecutionAttempt
 from hermeshq.models.user import User
 from hermeshq.routers import board as board_router
-from hermeshq.routers import board_internal
+from hermeshq.routers import board_control, board_internal, internal_control
 from hermeshq.services import admision, board, board_assigner, external_actions
 from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.board import BoardError
@@ -830,6 +831,23 @@ class TestApiInternaDeAgentes:
             assert terminadas.json()["tareas"] == []
         assert base.number == 1
 
+    async def test_listar_con_un_canal_inexistente_o_ajeno_no_da_un_500(self, db_session, nodo, admin) -> None:
+        miembro, _asignado, _ajeno, canal = await self._escenario(db_session, nodo, admin)
+        await _tarea(db_session, canal, "Base")
+        slug = canal.slug
+        otro_slug = (await _canal(db_session, admin, [], nombre="Ajeno")).slug
+        rechazos = (
+            ("no-existe", 404, "canal_inexistente"),
+            ("Batería Tablero", 404, "canal_inexistente"),
+            (otro_slug, 403, "no_miembro"),
+        )
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, miembro)), base_url="http://t") as c:
+            for referencia, estado, codigo in rechazos:
+                respuesta = await c.get(f"{self.BASE}/tareas", params={"canal": referencia, "numero": 1})
+                assert (respuesta.status_code, respuesta.json()["detail"]["codigo"]) == (estado, codigo), referencia
+            valida = await c.get(f"{self.BASE}/tareas", params={"canal": slug, "numero": 1})
+            assert [t["number"] for t in valida.json()["tareas"]] == [1]
+
     async def test_las_tareas_se_pueden_indicar_por_numero(self, db_session, nodo, admin) -> None:
         miembro, _asignado, _ajeno, canal = await self._escenario(db_session, nodo, admin)
         otro = await _canal(db_session, admin, [miembro], nombre="Otro")
@@ -878,6 +896,166 @@ class TestApiInternaDeAgentes:
             assert respuestas[0].json()["detail"]["codigo"] == "no_miembro"
             sin_cuerpo = await c.post(f"{self.BASE}/tareas", json={})
             assert sin_cuerpo.status_code == 422
+
+
+class TestApiDeControlDelOperador:
+    BASE = "/api/internal/control/board"
+    RUTAS = (
+        ("get", "/channels"),
+        ("get", "/tasks"),
+        ("post", "/channels"),
+        ("put", f"/channels/{uuid.uuid4()}/agents"),
+        ("post", f"/tasks/{uuid.uuid4()}/cancel"),
+        ("post", f"/tasks/{uuid.uuid4()}/requeue"),
+    )
+
+    def _app(self, db, agente_id: str | None = None, *, con_alcance: bool = True) -> FastAPI:
+        app = FastAPI()
+        app.include_router(board_control.control_router, prefix="/api")
+
+        async def _sesion() -> AsyncIterator:
+            yield db
+
+        async def _agente() -> Agent:
+            return await db.get(Agent, agente_id)
+
+        app.dependency_overrides[get_db_session] = _sesion
+        if agente_id is not None:
+            dependencia = (
+                board_control._get_control_agent if con_alcance else internal_control._load_internal_system_agent
+            )
+            app.dependency_overrides[dependencia] = _agente
+        return app
+
+    async def test_hace_falta_un_agente_de_sistema_con_alcance_de_operador(self, db_session, nodo) -> None:
+        normal = await _agente(db_session, nodo, "Agente Normal")
+        sin_alcance = await _agente(db_session, nodo, "Sistema Sin Alcance")
+        sin_alcance.is_system_agent = True
+        await db_session.commit()
+        rechazos = (
+            (None, 401, "Missing agent credentials"),
+            (normal.id, 403, "System agent access required"),
+            (sin_alcance.id, 403, "Operator scope required"),
+        )
+        for agente_id, estado, detalle in rechazos:
+            app = self._app(db_session, agente_id, con_alcance=False)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+                for metodo, camino in self.RUTAS:
+                    cuerpo = {} if metodo == "get" else {"json": {}}
+                    respuesta = await getattr(c, metodo)(f"{self.BASE}{camino}", **cuerpo)
+                    assert (respuesta.status_code, respuesta.json()["detail"]) == (estado, detalle), camino
+
+    async def test_el_operador_administra_canales_y_tareas_y_queda_registro(
+        self, db_engine, db_session, nodo, admin
+    ) -> None:
+        operador = await _agente(db_session, nodo, "Operador")
+        uno = await _agente(db_session, nodo, "Agente Uno")
+        dos = await _agente(db_session, nodo, "Agente Dos")
+        admin_id, uno_id, dos_id, operador_id = admin.id, uno.id, dos.id, operador.id
+        async with AsyncClient(
+            transport=ASGITransport(app=self._app(db_session, operador_id)), base_url="http://t"
+        ) as c:
+            creado = await c.post(
+                f"{self.BASE}/channels",
+                json={"name": "Operaciones", "agent_ids": [uno_id], "user_ids": [admin_id]},
+            )
+            assert creado.status_code == 201, creado.text
+            canal = creado.json()
+            canal_id = canal["id"]
+            assert (canal["slug"], canal["agent_ids"], canal["user_ids"]) == ("operaciones", [uno_id], [admin_id])
+            assert board.BOARD_TOOLSET in uno.enabled_toolsets
+            listados = (await c.get(f"{self.BASE}/channels")).json()
+            assert [x["slug"] for x in listados] == ["operaciones"]
+
+            primera = await _tarea(db_session, await board.get_channel(db_session, canal_id), "Primera")
+            segunda = await _tarea(db_session, await board.get_channel(db_session, canal_id), "Segunda")
+            primera_id, segunda_id = primera.id, segunda.id
+            await board_assigner.assign(db_session, primera, uno)
+            await db_session.commit()
+
+            todo = (await c.get(f"{self.BASE}/tasks")).json()
+            assert (todo["total"], [t["number"] for t in todo["tareas"]]) == (2, [2, 1])
+            en_curso = (await c.get(f"{self.BASE}/tasks", params={"channel_id": canal_id, "estado": "assigned"})).json()
+            assert (en_curso["total"], [t["id"] for t in en_curso["tareas"]]) == (1, [primera_id])
+
+            cancelada = await c.post(f"{self.BASE}/tasks/{primera_id}/cancel")
+            assert (cancelada.status_code, cancelada.json()["status"]) == (200, "cancelled")
+            repetida = await c.post(f"{self.BASE}/tasks/{primera_id}/cancel")
+            assert (repetida.status_code, repetida.json()["detail"]["codigo"]) == (409, "estado_invalido")
+            fantasma = await c.post(f"{self.BASE}/tasks/{uuid.uuid4()}/cancel")
+            assert (fantasma.status_code, fantasma.json()["detail"]["codigo"]) == (404, "tarea_inexistente")
+
+            await _deshacer(db_session, segunda)
+            segunda.status = "failed"
+            await db_session.commit()
+            a_lista = await c.post(f"{self.BASE}/tasks/{segunda_id}/requeue")
+            assert (a_lista.status_code, a_lista.json()["status"], a_lista.json()["attempt_count"]) == (
+                200,
+                "ready",
+                0,
+            )
+            assert (await c.post(f"{self.BASE}/tasks/{segunda_id}/requeue")).status_code == 409
+
+            miembros = await c.put(f"{self.BASE}/channels/{canal_id}/agents", json={"ids": [dos_id]})
+            assert (miembros.status_code, miembros.json()["agent_ids"]) == (200, [dos_id])
+            desconocido = await c.put(f"{self.BASE}/channels/{canal_id}/agents", json={"ids": [str(uuid.uuid4())]})
+            assert desconocido.status_code == 422
+            sin_canal = await c.put(f"{self.BASE}/channels/{uuid.uuid4()}/agents", json={"ids": []})
+            assert (sin_canal.status_code, sin_canal.json()["detail"]["codigo"]) == (404, "canal_inexistente")
+            repetido = await c.post(f"{self.BASE}/channels", json={"name": "Otro", "slug": "operaciones"})
+            assert (repetido.status_code, repetido.json()["detail"]["codigo"]) == (409, "slug_en_uso")
+
+        await _deshacer(db_session, uno, dos, operador)
+        assert board.BOARD_TOOLSET not in uno.enabled_toolsets
+        assert board.BOARD_TOOLSET in dos.enabled_toolsets
+        assert await board.channel_agent_ids(db_session, canal_id) == [dos_id]
+
+        async with _fabrica(db_engine)() as session:
+            eventos = await session.scalars(
+                select(ActivityLog.event_type)
+                .where(ActivityLog.agent_id == operador_id)
+                .order_by(ActivityLog.created_at)
+            )
+            assert list(eventos) == [
+                "hq_control.board.channel_created",
+                "hq_control.board.task_cancelled",
+                "hq_control.board.task_requeued",
+                "hq_control.board.channel_agents_set",
+            ]
+            filas = await session.execute(
+                select(AuditLog.action, AuditLog.details, AuditLog.actor_role).where(AuditLog.target_id == canal_id)
+            )
+            auditoria = {(accion, rol): detalles.get("agent_id") for accion, detalles, rol in filas.all()}
+        assert auditoria[("board.channel.create", "agent")] == operador_id
+        assert auditoria[("board.channel.agents", "agent")] == operador_id
+
+
+class TestDependenciasPorNumeroEnRest:
+    async def test_la_api_rest_acepta_numeros_o_ids_y_rechaza_lo_ajeno(self, db_session, nodo, admin) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        otro = await _canal(db_session, admin, [], nombre="Otro")
+        base = await _tarea(db_session, canal, "Base")
+        ajena = await _tarea(db_session, otro, "Ajena")
+        canal_id, base_id, ajena_id = canal.id, base.id, ajena.id
+        async with AsyncClient(transport=ASGITransport(app=_app(db_session, admin)), base_url="http://t") as c:
+            for referencia in ("#1", "1", base_id):
+                creada = await c.post(
+                    f"/api/board/channels/{canal_id}/tasks",
+                    json={"title": f"Depende de {referencia}", "depends_on": [referencia]},
+                )
+                assert creada.status_code == 201, (referencia, creada.text)
+                cuerpo = creada.json()
+                assert (cuerpo["depends_on"], cuerpo["waiting_for"], cuerpo["status"]) == ([1], [1], "ready")
+            rechazos = (("#9", "dependencia_invalida"), (ajena_id, "dependencia_invalida"))
+            for referencia, codigo in rechazos:
+                respuesta = await c.post(
+                    f"/api/board/channels/{canal_id}/tasks",
+                    json={"title": "Rota", "depends_on": [referencia]},
+                )
+                assert (respuesta.status_code, respuesta.json()["detail"]["codigo"]) == (422, codigo), referencia
+                await _deshacer(db_session, admin, agente)
+        assert await board.open_task_count(db_session, canal_id) == 4
 
 
 def _app(db, usuario: User) -> FastAPI:
