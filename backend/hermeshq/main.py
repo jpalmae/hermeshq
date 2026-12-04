@@ -93,11 +93,11 @@ from hermeshq.services.provider_catalog import BUILTIN_PROVIDERS, normalize_runt
 from hermeshq.services.pty_manager import PTYManager
 from hermeshq.services.public_chat_service import PublicChatService
 from hermeshq.services.runtime_profiles import (
-    STANDARD_ENABLED_TOOLSETS,
     missing_standard_skills,
     normalize_runtime_profile_slug,
     teams_for_mail_agents,
     terminal_allowed_for_profile,
+    toolsets_heredados,
 )
 from hermeshq.services.runtime_runner_client import RuntimeRunnerClient
 from hermeshq.services.scheduler import SchedulerService
@@ -234,18 +234,13 @@ async def bootstrap_defaults(secret_vault: SecretVault | None = None) -> None:
 
             # ── Inherit new standard toolsets ──────────────────────────
             # Any toolset added to STANDARD_ENABLED_TOOLSETS is automatically
-            # inherited by existing agents on upgrade. This is additive only —
-            # it never removes toolsets an agent already has, and respects
-            # any toolsets the agent has explicitly disabled.
-            current_toolsets = list(agent.enabled_toolsets or [])
-            disabled_set = set(agent.disabled_toolsets or [])
-            changed = False
-            for ts in STANDARD_ENABLED_TOOLSETS:
-                if ts not in current_toolsets and ts not in disabled_set:
-                    current_toolsets.append(ts)
-                    changed = True
-            if changed:
-                agent.enabled_toolsets = current_toolsets
+            # inherited on upgrade by the agents whose profile follows the
+            # standard set. This is additive only — it never removes toolsets
+            # an agent already has, and respects any toolsets the agent has
+            # explicitly disabled.
+            heredados = toolsets_heredados(agent.runtime_profile, agent.enabled_toolsets, agent.disabled_toolsets)
+            if heredados != list(agent.enabled_toolsets or []):
+                agent.enabled_toolsets = heredados
             faltantes = missing_standard_skills(agent.enabled_toolsets, agent.skills)
             if faltantes:
                 agent.skills = [*(agent.skills or []), *faltantes]
