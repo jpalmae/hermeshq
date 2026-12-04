@@ -33,7 +33,7 @@ CORE_MANAGED_PLUGIN_CATALOG: list[dict] = [
         "slug": "hermeshq_board",
         "template_dir": "hermeshq_board",
         "toolset": "hermeshq_board",
-        "standard_compatible": True,
+        "standard_compatible": False,
     },
     {
         "slug": "hermeshq_documentos",

@@ -43,6 +43,28 @@ class TestModelo:
         assert [c.name for c in BoardTaskDep.depends_on.property.remote_side] == ["id"]
 
 
+class TestInstalacionBase:
+    def test_el_toolset_de_tablero_no_viene_activado_por_defecto(self) -> None:
+        from hermeshq.services.managed_capabilities import list_standard_compatible_toolsets
+        from hermeshq.services.runtime_profiles import (
+            STANDARD_ENABLED_TOOLSETS,
+            resolve_effective_toolsets,
+        )
+
+        assert board.BOARD_TOOLSET not in list_standard_compatible_toolsets()
+        assert board.BOARD_TOOLSET not in STANDARD_ENABLED_TOOLSETS
+        for perfil in ("standard", "technical"):
+            activos, _ = resolve_effective_toolsets(perfil, None, None)
+            assert board.BOARD_TOOLSET not in activos, perfil
+
+    def test_el_plugin_sigue_disponible_para_el_que_lo_habilita(self) -> None:
+        from hermeshq.services.managed_capabilities import list_managed_plugins
+
+        encontrado = next(p for p in list_managed_plugins() if p["slug"] == board.BOARD_TOOLSET)
+        assert encontrado["toolset"] == board.BOARD_TOOLSET
+        assert not encontrado.get("system_only")
+
+
 class TestClaseDeTarea:
     def test_una_ejecucion_de_tablero_es_trabajo_en_segundo_plano(self) -> None:
         assert task_class(SimpleNamespace(metadata_json={"board_task_id": "t1"})) == admision.SEGUNDO_PLANO
