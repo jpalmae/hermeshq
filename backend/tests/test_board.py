@@ -8,13 +8,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from sqlalchemy import select
-from sqlalchemy.dialects import postgresql
-
-from hermeshq.models.task import Task
 from hermeshq.services import admision, board, board_assigner
 from hermeshq.services.board import Avisos
-from hermeshq.services.task_lanes import task_class, task_class_expression
+from hermeshq.services.task_lanes import task_class
 
 PLUGIN_PATH = Path(__file__).resolve().parents[1] / "hermeshq" / "plugin_templates" / "hermeshq_board" / "__init__.py"
 _spec = importlib.util.spec_from_file_location("hermeshq_board_plugin", PLUGIN_PATH)
@@ -54,15 +50,6 @@ class TestClaseDeTarea:
     def test_una_tarea_programada_sigue_siendo_cron(self) -> None:
         tarea = SimpleNamespace(metadata_json={"scheduled": True, "board_task_id": "t1"})
         assert task_class(tarea) == admision.CRON
-
-    def test_la_expresion_sql_trata_el_tablero_como_segundo_plano(self) -> None:
-        sentencia = select(Task.id).where(task_class_expression(Task) == admision.SEGUNDO_PLANO)
-        sql = str(sentencia.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
-        rama_segundo_plano = sql.split("WHEN")[2].split("THEN")[0]
-        assert "'background_job'" in rama_segundo_plano
-        assert "'board_task_id'" in rama_segundo_plano
-        assert " OR " in rama_segundo_plano
-        assert "'scheduled'" not in rama_segundo_plano
 
 
 class TestPrompt:

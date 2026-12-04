@@ -2,25 +2,31 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from conftest import requires_database
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hermeshq.core.security import get_current_user, require_admin
 from hermeshq.database import get_db_session
 from hermeshq.models.agent import Agent
 from hermeshq.models.audit_log import AuditLog
+from hermeshq.models.base import utcnow
 from hermeshq.models.board import BoardChannel, BoardTask
 from hermeshq.models.node import Node
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
 from hermeshq.routers import board as board_router
 from hermeshq.services import admision, board, board_assigner
+from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.board import BoardError
-from hermeshq.services.task_lanes import task_class
+from hermeshq.services.task_lanes import task_class, task_class_expression
+from tests.test_durable_queue_lanes import make_supervisor, settings_with
 
 pytestmark = [pytest.mark.integration, requires_database]
 
@@ -97,6 +103,31 @@ async def _acciones_de_auditoria(db, target_id: str) -> list[str]:
         select(AuditLog.action).where(AuditLog.target_id == target_id).order_by(AuditLog.created_at)
     )
     return list(filas.scalars().all())
+
+
+def _fabrica(db_engine) -> async_sessionmaker[AsyncSession]:
+    engine, _ = db_engine
+    return async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+
+
+async def _reclama(supervisor: AgentSupervisor) -> str | None:
+    reclamada = await supervisor._claim_next_task()
+    return None if reclamada is None else reclamada[0]
+
+
+async def _termina(db_engine, supervisor: AgentSupervisor, *task_ids: str) -> None:
+    async with _fabrica(db_engine)() as session:
+        for task_id in task_ids:
+            await session.execute(update(Task).where(Task.id == task_id).values(status="completed"))
+        await session.commit()
+    for task_id in task_ids:
+        supervisor._admision.liberar(supervisor._active_classes.pop(task_id))
+
+
+async def _clases_admitidas(db_engine) -> dict[str, str]:
+    async with _fabrica(db_engine)() as session:
+        tareas = (await session.scalars(select(Task))).all()
+        return {t.id: t.metadata_json["admision"]["clase"] for t in tareas}
 
 
 class TestCanales:
@@ -497,6 +528,98 @@ class TestAgenteBloqueaYEntrega:
         await db_session.commit()
         assert await board_assigner.reconcile(db_session) is True
         assert (await _recargar(db_session, tarea)).status == "cancelled"
+
+
+class TestClaseSqlDeLasEjecuciones:
+    async def test_la_expresion_sql_clasifica_igual_que_el_clasificador_de_python(self, db_session, nodo) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        casos = {
+            "chat": {},
+            "cron": {"scheduled": True},
+            "trabajo": {"background_job": True},
+            "tablero": {"board_task_id": str(uuid.uuid4()), "title": "x"},
+            "tablero_sin_id": {"board_task_id": ""},
+        }
+        esperado = {}
+        for nombre, metadata in casos.items():
+            tarea = Task(agent_id=agente.id, prompt=nombre, metadata_json=metadata)
+            db_session.add(tarea)
+            await db_session.flush()
+            esperado[tarea.id] = task_class(tarea)
+        await db_session.commit()
+
+        filas = await db_session.execute(select(Task.id, task_class_expression(Task)))
+        assert dict(filas.all()) == esperado
+        assert set(esperado.values()) == {admision.CHAT, admision.CRON, admision.SEGUNDO_PLANO}
+
+
+class TestElChatEntraConElTableroLleno:
+    async def test_un_chat_de_otro_agente_no_espera_al_tablero(self, db_engine, db_session, nodo, admin) -> None:
+        uno = await _agente(db_session, nodo, "Agente Uno")
+        dos = await _agente(db_session, nodo, "Agente Dos")
+        tres = await _agente(db_session, nodo, "Agente Tres")
+        canal = await _canal(db_session, admin, [uno, dos, tres], nombre="Saturación")
+        ejecuciones = []
+        for numero, agente in ((1, uno), (2, dos)):
+            tarea = await _tarea(db_session, canal, f"Tablero {numero}")
+            await board_assigner.assign(db_session, tarea, agente)
+            ejecuciones.append(tarea.last_execution_task_id)
+        chat = Task(agent_id=tres.id, prompt="chat", queued_at=utcnow() + timedelta(milliseconds=50))
+        db_session.add(chat)
+        await db_session.commit()
+
+        ajustes = settings_with(concurrency_semaphore=2)
+        with patch("hermeshq.services.agent_supervisor.get_settings", return_value=ajustes):
+            supervisor = make_supervisor(_fabrica(db_engine))
+            assert await _reclama(supervisor) == ejecuciones[0]
+            assert supervisor._admitted_classes() == [admision.CHAT, admision.CRON]
+            assert await _reclama(supervisor) == chat.id
+            assert supervisor._admitted_classes() == []
+            assert await supervisor._claim_next_task() is None
+            await _termina(db_engine, supervisor, ejecuciones[0], chat.id)
+            assert await _reclama(supervisor) == ejecuciones[1]
+
+        assert await _clases_admitidas(db_engine) == {
+            ejecuciones[0]: admision.SEGUNDO_PLANO,
+            ejecuciones[1]: admision.SEGUNDO_PLANO,
+            chat.id: admision.CHAT,
+        }
+
+    async def test_con_carriles_paralelos_el_chat_del_mismo_agente_entra_por_la_reserva(
+        self, db_engine, db_session, nodo, admin
+    ) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente], nombre="Reserva")
+        ejecuciones = []
+        for numero in (1, 2):
+            tarea = await _tarea(db_session, canal, f"Tablero {numero}")
+            await board_assigner.assign(db_session, tarea, agente)
+            ejecuciones.append(tarea.last_execution_task_id)
+        chat = Task(agent_id=agente.id, prompt="chat", queued_at=utcnow() + timedelta(milliseconds=50))
+        db_session.add(chat)
+        await db_session.commit()
+
+        ajustes = settings_with(concurrency_semaphore=2, concurrency_interactive_reserve=1, task_parallel_lanes=True)
+        with patch("hermeshq.services.agent_supervisor.get_settings", return_value=ajustes):
+            supervisor = make_supervisor(_fabrica(db_engine))
+            assert await _reclama(supervisor) == ejecuciones[0]
+            assert supervisor._admitted_classes() == [admision.CHAT]
+            assert await _reclama(supervisor) == chat.id
+            assert supervisor._admitted_classes() == []
+            assert await supervisor._claim_next_task() is None
+            await _termina(db_engine, supervisor, chat.id)
+            assert supervisor._admitted_classes() == [admision.CHAT]
+            assert await supervisor._claim_next_task() is None
+            await _termina(db_engine, supervisor, ejecuciones[0])
+            assert await _reclama(supervisor) == ejecuciones[1]
+
+        async with _fabrica(db_engine)() as session:
+            carriles = dict((await session.execute(select(Task.id, Task.execution_lane))).all())
+        assert carriles == {
+            ejecuciones[0]: admision.SEGUNDO_PLANO,
+            ejecuciones[1]: admision.SEGUNDO_PLANO,
+            chat.id: admision.CHAT,
+        }
 
 
 def _app(db, usuario: User) -> FastAPI:

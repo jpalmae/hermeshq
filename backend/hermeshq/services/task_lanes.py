@@ -20,9 +20,13 @@ def _flag(model, key: str):
     return func.lower(func.coalesce(model.metadata_json[key].as_string(), "")).in_(("true", "1"))
 
 
+def _con_clave(model, key: str):
+    return func.coalesce(model.metadata_json[key].as_string(), "") != ""
+
+
 def task_class_expression(model):
     return case(
         (_flag(model, "scheduled"), admision.CRON),
-        (or_(_flag(model, "background_job"), _flag(model, "board_task_id")), admision.SEGUNDO_PLANO),
+        (or_(_flag(model, "background_job"), _con_clave(model, "board_task_id")), admision.SEGUNDO_PLANO),
         else_=admision.CHAT,
     )
