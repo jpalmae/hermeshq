@@ -604,33 +604,19 @@ class TestProviderEnvResolution(unittest.TestCase):
 class TestProviderErrorDetection(unittest.TestCase):
     """Verify that provider errors (429, auth, quota) are detected correctly."""
 
-    def setUp(self):
-        self.patterns = (
-            "API call failed",
-            "rate limit",
-            "Rate limit",
-            "429",
-            "401",
-            "403",
-            "Authentication",
-            "timeout",
-            "Connection",
-            "service unavailable",
-            "internal server error",
-            "insufficient_quota",
-            "insufficient quota",
-            "quota exceeded",
-            "credits",
-            "billing",
-            "overloaded",
-            "capacity",
-        )
-
     def _detect(self, text: str) -> bool:
-        return any(p.lower() in text.lower() for p in self.patterns) and len(text) < 300
+        from hermeshq.services.hermes_runtime import es_error_de_proveedor
+
+        return es_error_de_proveedor(text)
 
     def test_detects_429(self):
         self.assertTrue(self._detect("429 Too Many Requests"))
+
+    def test_detects_401(self):
+        self.assertTrue(self._detect("Error code: 401 - incorrect API key"))
+
+    def test_detects_403(self):
+        self.assertTrue(self._detect("HTTP 403 Forbidden"))
 
     def test_detects_rate_limit(self):
         self.assertTrue(self._detect("Rate limit exceeded"))
@@ -647,10 +633,33 @@ class TestProviderErrorDetection(unittest.TestCase):
     def test_does_not_flag_normal_response(self):
         self.assertFalse(self._detect("Hello! How can I help you today?"))
 
+    def test_does_not_flag_empty_response(self):
+        self.assertFalse(self._detect(""))
+        self.assertFalse(self._detect(None))
+
     def test_does_not_flag_long_response_with_429(self):
         """Long responses that happen to contain '429' should NOT be flagged."""
         long_text = "This is a very long response. " * 50 + " The number 429 appeared."
         self.assertFalse(self._detect(long_text))
+
+    def test_does_not_flag_an_error_code_hidden_inside_a_path(self):
+        respuesta = (
+            "Archivo creado con el contenido exacto `HOLA-BATERIA`. "
+            "MEDIA:/app/workspaces/agent-19e377af-bc84-4d6c-b420-9219403435f3/output/nota.txt"
+        )
+        self.assertFalse(self._detect(respuesta))
+
+    def test_does_not_flag_a_delivered_file_even_next_to_error_words(self):
+        self.assertFalse(self._detect("El informe de billing está adjunto. FILE:/app/workspaces/a1/informe.pdf"))
+        self.assertFalse(self._detect("**MEDIA:** /app/workspaces/a1/output/nota.txt\nTimeout del paso 2: 403 s"))
+
+    def test_does_not_flag_a_number_that_is_not_an_error_code(self):
+        self.assertFalse(self._detect("Listo. Se crearon 429 usuarios."))
+        self.assertFalse(self._detect("El intento 401 tardó 3 segundos."))
+
+    def test_flags_a_code_next_to_error_words(self):
+        self.assertTrue(self._detect("API request failed with status 429"))
+        self.assertTrue(self._detect("Request limit reached: 429"))
 
 
 if __name__ == "__main__":

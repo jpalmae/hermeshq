@@ -31,6 +31,46 @@ from hermeshq.services.secret_vault import SecretVault
 from hermeshq.services.toolsets_pedido import exposicion_activa, filtrar_para_tarea, seleccion_progresiva_detallada
 
 logger = logging.getLogger(__name__)
+
+_ERROR_DE_PROVEEDOR_PALABRAS = (
+    "API call failed",
+    "rate limit",
+    "Authentication",
+    "timeout",
+    "Connection",
+    "service unavailable",
+    "internal server error",
+    "insufficient_quota",
+    "insufficient quota",
+    "quota exceeded",
+    "credits",
+    "billing",
+    "overloaded",
+    "capacity",
+)
+_ERROR_DE_PROVEEDOR_CODIGOS = re.compile(r"\b(401|403|429)\b")
+_ERROR_DE_PROVEEDOR_CONTEXTO = re.compile(
+    r"(?i)\b(error|errors|http|api|too many|unauthori[sz]ed|forbidden|request|requests|limit|exceed|exceeded"
+    r"|failed|failure|denied|quota)\b"
+)
+_REFERENCIA_DE_ARCHIVO = re.compile(r"(?i)\b(MEDIA|FILE):")
+_LARGO_MAXIMO_ERROR = 300
+
+
+def es_error_de_proveedor(texto: str) -> bool:
+    """hermes-agent catches API errors (429, timeout, auth) and returns them as normal
+    text responses instead of raising errors. A response that delivers a file is a
+    real answer, and an error code only counts on its own and next to error words: the
+    path of a delivered file carries the agent id, which can contain 401, 403 or 429."""
+    raw = (texto or "").strip()
+    if len(raw) >= _LARGO_MAXIMO_ERROR or _REFERENCIA_DE_ARCHIVO.search(raw):
+        return False
+    bajo = raw.lower()
+    if any(patron.lower() in bajo for patron in _ERROR_DE_PROVEEDOR_PALABRAS):
+        return True
+    return bool(_ERROR_DE_PROVEEDOR_CODIGOS.search(raw)) and bool(_ERROR_DE_PROVEEDOR_CONTEXTO.search(raw))
+
+
 DEFAULT_REQUEST_OVERRIDES = {"parallel_tool_calls": False}
 
 
@@ -1270,30 +1310,7 @@ class HermesRuntime(RuntimeBase):
 
         raw_response = str(final_result.get("final_response") or "").strip()
 
-        # ── Detect provider-level errors disguised as successful responses ──
-        # hermes-agent catches API errors (429, timeout, auth) and returns
-        # them as normal text responses instead of raising errors.
-        _PROVIDER_ERROR_PATTERNS = (
-            "API call failed",
-            "rate limit",
-            "Rate limit",
-            "429",
-            "401",
-            "403",
-            "Authentication",
-            "timeout",
-            "Connection",
-            "service unavailable",
-            "internal server error",
-            "insufficient_quota",
-            "insufficient quota",
-            "quota exceeded",
-            "credits",
-            "billing",
-            "overloaded",
-            "capacity",
-        )
-        if any(p.lower() in raw_response.lower() for p in _PROVIDER_ERROR_PATTERNS) and len(raw_response) < 300:
+        if es_error_de_proveedor(raw_response):
             raise RuntimeExecutionError(raw_response)
 
         # ── Parse MEDIA:/FILE: references and collect response attachments ──
