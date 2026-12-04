@@ -157,8 +157,8 @@ services:
         ]
       interval: 10s
       timeout: 5s
-      retries: 6
-      start_period: 10s
+      retries: 12
+      start_period: 60s
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m
@@ -192,8 +192,8 @@ services:
       test: ["CMD-SHELL", "test -s /tmp/squid.pid && kill -0 $$(cat /tmp/squid.pid)"]
       interval: 10s
       timeout: 5s
-      retries: 6
-      start_period: 10s
+      retries: 12
+      start_period: 60s
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=16m,uid=13,gid=13,mode=0770
