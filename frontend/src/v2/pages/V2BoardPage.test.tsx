@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -253,6 +253,25 @@ describe("V2BoardPage: tablero de trabajo compartido", () => {
       expect(acciones.crearCanal.mutateAsync).toHaveBeenCalledWith({ name: "Soporte", description: undefined, agent_ids: ["a3"] }),
     );
     expect(v2toast.success).toHaveBeenCalledWith("Canal creado");
+  });
+
+  it("al crear un canal ofrece todos los agentes, incluso los del canal que se está viendo", async () => {
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo canal" }));
+    const opciones = within(screen.getByRole("listbox"))
+      .getAllByRole("option")
+      .map((o) => (o as HTMLOptionElement).value);
+    expect(new Set(opciones)).toEqual(new Set(["a1", "a2", "a3"]));
+    fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "Soporte" } });
+    const lista = screen.getByRole("listbox");
+    for (const nombre of ["Agente Uno", "Agente Tres"]) {
+      (within(lista).getByRole("option", { name: nombre }) as HTMLOptionElement).selected = true;
+    }
+    fireEvent.change(lista);
+    fireEvent.click(screen.getByRole("button", { name: "Crear canal" }));
+    await waitFor(() =>
+      expect(acciones.crearCanal.mutateAsync).toHaveBeenCalledWith({ name: "Soporte", description: undefined, agent_ids: ["a1", "a3"] }),
+    );
   });
 
   it("ofrece cargar más cuando hay más tareas de las mostradas", () => {

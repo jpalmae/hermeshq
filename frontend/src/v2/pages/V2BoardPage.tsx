@@ -102,10 +102,7 @@ export function V2BoardPage() {
     return map;
   }, [tasks]);
 
-  const nonMemberAgents = useMemo(() => {
-    if (!agents || !channel) return [];
-    return agents.filter((a) => !a.is_archived && !channel.agent_ids.includes(a.id));
-  }, [agents, channel]);
+  const agentesParaNuevoCanal = useMemo(() => (agents ?? []).filter((a) => !a.is_archived), [agents]);
 
   const stoppedMembers = useMemo(() => {
     if (!agents || !channel) return [];
@@ -326,13 +323,13 @@ export function V2BoardPage() {
                   <select
                     className="v2-select"
                     multiple
-                    size={Math.min(6, Math.max(3, nonMemberAgents.length))}
+                    size={Math.min(6, Math.max(3, agentesParaNuevoCanal.length))}
                     value={newChannelAgents}
                     onChange={(e) =>
                       setNewChannelAgents([...e.target.selectedOptions].map((o) => o.value))
                     }
                   >
-                    {nonMemberAgents.map((agent) => (
+                    {agentesParaNuevoCanal.map((agent) => (
                       <option key={agent.id} value={agent.id}>
                         {agent.friendly_name || agent.name}
                       </option>
