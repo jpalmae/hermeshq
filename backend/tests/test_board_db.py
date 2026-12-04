@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -29,7 +30,7 @@ from hermeshq.services import admision, board, board_assigner, external_actions
 from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.board import BoardError
 from hermeshq.services.task_lanes import task_class, task_class_expression
-from tests.test_durable_queue_lanes import make_supervisor, settings_with
+from tests.test_durable_queue_lanes import make_supervisor, settings_with, wait_until
 
 pytestmark = [pytest.mark.integration, requires_database]
 
@@ -1056,6 +1057,30 @@ class TestDependenciasPorNumeroEnRest:
                 assert (respuesta.status_code, respuesta.json()["detail"]["codigo"]) == (422, codigo), referencia
                 await _deshacer(db_session, admin, agente)
         assert await board.open_task_count(db_session, canal_id) == 4
+
+
+class TestCableadoDelAsignador:
+    async def test_al_crear_ejecuciones_despierta_al_despachador_sin_fallar(
+        self, db_engine, db_session, nodo, admin, caplog
+    ) -> None:
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente])
+        tarea = await _tarea(db_session, canal, "Cableada")
+        with patch("hermeshq.services.agent_supervisor.get_settings", return_value=settings_with()):
+            supervisor = make_supervisor(_fabrica(db_engine))
+        asignador = board_assigner.crear_asignador(
+            _fabrica(db_engine), None, supervisor, interval_seconds=60, max_attempts=3, max_per_tick=4
+        )
+        supervisor.wake_dispatcher()
+        supervisor._dispatch_wakeup.clear()
+        with caplog.at_level(logging.ERROR, logger="hermeshq.services.board_assigner"):
+            asignador.start()
+            try:
+                await wait_until(lambda: supervisor._dispatch_wakeup.is_set())
+            finally:
+                await asignador.stop()
+        assert "falló en este ciclo" not in caplog.text
+        assert (await _recargar(db_session, tarea)).status == "assigned"
 
 
 def _app(db, usuario: User) -> FastAPI:

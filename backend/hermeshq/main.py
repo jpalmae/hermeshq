@@ -416,13 +416,13 @@ async def lifespan(app: FastAPI):
     await app.state.supervisor.bootstrap_runtime()
     await app.state.scheduler.start()
     app.state.board_emisor = board_assigner.creador_de_emisor(app.state.event_broker, AsyncSessionLocal)
-    app.state.board_assigner = board_assigner.BoardAssigner(
+    app.state.board_assigner = board_assigner.crear_asignador(
         AsyncSessionLocal,
         app.state.board_emisor,
+        app.state.supervisor,
         interval_seconds=settings.board_assign_interval_seconds,
         max_attempts=settings.board_max_attempts,
         max_per_tick=settings.board_max_assignments_per_tick,
-        on_tasks_created=app.state.supervisor.submit_task,
     )
     app.state.board_assigner.start()
     app.state.gateway_bootstrap_task = asyncio.create_task(app.state.gateway_supervisor.bootstrap_gateways())

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from typing import Protocol
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -333,3 +334,26 @@ class BoardAssigner:
 
 
 _actual: BoardAssigner | None = None
+
+
+class Despertador(Protocol):
+    def wake_dispatcher(self) -> None: ...
+
+
+def crear_asignador(
+    session_factory: async_sessionmaker[AsyncSession],
+    emisor: Emisor | None,
+    supervisor: Despertador,
+    *,
+    interval_seconds: float,
+    max_attempts: int,
+    max_per_tick: int,
+) -> BoardAssigner:
+    return BoardAssigner(
+        session_factory,
+        emisor,
+        interval_seconds=interval_seconds,
+        max_attempts=max_attempts,
+        max_per_tick=max_per_tick,
+        on_tasks_created=supervisor.wake_dispatcher,
+    )
