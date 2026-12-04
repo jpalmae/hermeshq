@@ -20,9 +20,11 @@ from hermeshq.models.base import utcnow
 from hermeshq.models.board import BoardChannel, BoardTask
 from hermeshq.models.node import Node
 from hermeshq.models.task import Task
+from hermeshq.models.task_execution import TaskExecutionAttempt
 from hermeshq.models.user import User
 from hermeshq.routers import board as board_router
-from hermeshq.services import admision, board, board_assigner
+from hermeshq.routers import board_internal
+from hermeshq.services import admision, board, board_assigner, external_actions
 from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.board import BoardError
 from hermeshq.services.task_lanes import task_class, task_class_expression
@@ -128,6 +130,26 @@ async def _clases_admitidas(db_engine) -> dict[str, str]:
     async with _fabrica(db_engine)() as session:
         tareas = (await session.scalars(select(Task))).all()
         return {t.id: t.metadata_json["admision"]["clase"] for t in tareas}
+
+
+async def _intento_vivo(db, tarea: BoardTask) -> TaskExecutionAttempt:
+    intento = TaskExecutionAttempt(
+        task_id=tarea.last_execution_task_id,
+        execution_id=f"exec-{uuid.uuid4().hex[:8]}",
+        state="running",
+        lease_generation=1,
+        lease_expires_at=utcnow() + timedelta(hours=1),
+    )
+    db.add(intento)
+    await db.commit()
+    return intento
+
+
+def _cabeceras(intento: TaskExecutionAttempt, *, generacion: int | None = None) -> dict[str, str]:
+    return {
+        external_actions.ATTEMPT_HEADER: intento.attempt_id,
+        external_actions.GENERATION_HEADER: str(intento.lease_generation if generacion is None else generacion),
+    }
 
 
 class TestCanales:
@@ -620,6 +642,242 @@ class TestElChatEntraConElTableroLleno:
             ejecuciones[1]: admision.SEGUNDO_PLANO,
             chat.id: admision.CHAT,
         }
+
+
+class TestApiInternaDeAgentes:
+    BASE = "/api/internal/control/board"
+
+    def _app(self, db, agente: Agent) -> FastAPI:
+        agente_id = agente.id
+        app = FastAPI()
+        app.include_router(board_internal.internal_router, prefix="/api")
+
+        async def _sesion() -> AsyncIterator:
+            yield db
+
+        async def _autenticado() -> Agent:
+            return await db.get(Agent, agente_id)
+
+        app.dependency_overrides[get_db_session] = _sesion
+        app.dependency_overrides[board_internal.agente_autenticado] = _autenticado
+        return app
+
+    async def _escenario(self, db, nodo, admin):
+        miembro = await _agente(db, nodo, "Agente Miembro")
+        asignado = await _agente(db, nodo, "Agente Asignado")
+        ajeno = await _agente(db, nodo, "Agente Ajeno")
+        canal = await _canal(db, admin, [miembro, asignado], nombre="Interno")
+        return miembro, asignado, ajeno, canal
+
+    async def test_un_agente_que_no_es_miembro_no_ve_ni_crea(self, db_session, nodo, admin) -> None:
+        _miembro, _asignado, ajeno, canal = await self._escenario(db_session, nodo, admin)
+        ajena = await _tarea(db_session, canal, "De otros", "cuerpo")
+        slug, ajena_id = canal.slug, ajena.id
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, ajeno)), base_url="http://t") as c:
+            assert (await c.get(f"{self.BASE}/canales")).json() == []
+            crear = await c.post(f"{self.BASE}/tareas", json={"canal": slug, "titulo": "Me meto"})
+            assert (crear.status_code, crear.json()["detail"]["codigo"]) == (403, "no_miembro")
+            assert (await c.get(f"{self.BASE}/tareas/{ajena_id}")).status_code == 403
+            publicar = await c.post(f"{self.BASE}/tareas/{ajena_id}/publicar", json={"mensaje": "hola"})
+            assert publicar.status_code == 403
+        assert len(await board.posts_of(db_session, ajena_id)) == 1
+
+    async def test_un_agente_no_publica_en_una_tarea_que_no_tiene_asignada(self, db_session, nodo, admin) -> None:
+        miembro, asignado, _ajeno, canal = await self._escenario(db_session, nodo, admin)
+        tarea = await _tarea(db_session, canal, "De otro")
+        await board_assigner.assign(db_session, tarea, asignado)
+        await db_session.commit()
+        tarea_id = tarea.id
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, miembro)), base_url="http://t") as c:
+            for accion, cuerpo in (
+                ("publicar", {"mensaje": "hola"}),
+                ("bloquear", {"motivo": "porque"}),
+                ("entregar", {"resultado": "listo"}),
+            ):
+                respuesta = await c.post(f"{self.BASE}/tareas/{tarea_id}/{accion}", json=cuerpo)
+                assert (respuesta.status_code, respuesta.json()["detail"]["codigo"]) == (403, "no_asignada"), accion
+        assert (await _recargar(db_session, tarea)).status == "assigned"
+        assert len(await board.posts_of(db_session, tarea_id)) == 2
+
+    async def test_el_agente_asignado_necesita_un_intento_vivo(self, db_session, nodo, admin) -> None:
+        _miembro, asignado, ajeno, canal = await self._escenario(db_session, nodo, admin)
+        tarea = await _tarea(db_session, canal, "Suya")
+        caducada = await _tarea(db_session, canal, "Caducada")
+        for suya in (tarea, caducada):
+            await board_assigner.assign(db_session, suya, asignado)
+        await db_session.commit()
+        tarea_id, caducada_id = tarea.id, caducada.id
+        intento = await _intento_vivo(db_session, tarea)
+        vencido = await _intento_vivo(db_session, caducada)
+        vencido.lease_expires_at = utcnow() - timedelta(minutes=1)
+        ajena = Task(agent_id=ajeno.id, prompt="ajena", status="running")
+        db_session.add(ajena)
+        await db_session.flush()
+        prestado = TaskExecutionAttempt(
+            task_id=ajena.id, execution_id="exec-ajena", state="running", lease_generation=1
+        )
+        db_session.add(prestado)
+        await db_session.commit()
+
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, asignado)), base_url="http://t") as c:
+            rechazos = (
+                ("sin cabeceras", tarea_id, {}),
+                ("de otra generación", tarea_id, _cabeceras(intento, generacion=intento.lease_generation + 1)),
+                ("prestado de otro agente", tarea_id, _cabeceras(prestado)),
+                ("con la concesión vencida", caducada_id, _cabeceras(vencido)),
+            )
+            for nombre, objetivo, cabeceras in rechazos:
+                respuesta = await c.post(
+                    f"{self.BASE}/tareas/{objetivo}/publicar", json={"mensaje": "avance"}, headers=cabeceras
+                )
+                assert (
+                    respuesta.status_code,
+                    respuesta.json()["detail"]["codigo"],
+                ) == (403, "intento_no_vigente"), nombre
+        for suya in (tarea, caducada):
+            assert (await _recargar(db_session, suya)).status == "assigned"
+            assert [p.kind for p in await board.posts_of(db_session, suya.id)] == ["report", "system"]
+
+    async def test_con_un_intento_vivo_el_asignado_avanza_bloquea_y_entrega(self, db_session, nodo, admin) -> None:
+        _miembro, asignado, _ajeno, canal = await self._escenario(db_session, nodo, admin)
+        directa = await _tarea(db_session, canal, "Directa")
+        tropezada = await _tarea(db_session, canal, "Con tropiezo")
+        for tarea in (directa, tropezada):
+            await board_assigner.assign(db_session, tarea, asignado)
+        await db_session.commit()
+        directa_id, tropezada_id = directa.id, tropezada.id
+        directo = await _intento_vivo(db_session, directa)
+        tropezado = await _intento_vivo(db_session, tropezada)
+        slug = canal.slug
+        cabeceras_directo, cabeceras_tropezado = _cabeceras(directo), _cabeceras(tropezado)
+
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, asignado)), base_url="http://t") as c:
+            avance = await c.post(
+                f"{self.BASE}/tareas/{directa_id}/publicar",
+                json={"mensaje": "  Voy por la mitad  "},
+                headers=cabeceras_directo,
+            )
+            assert (avance.status_code, avance.json()["estado"]) == (201, "assigned")
+            hilo = (await c.get(f"{self.BASE}/tareas/{directa_id}")).json()
+            assert [p["kind"] for p in hilo["posts"]] == ["report", "system", "update"]
+            assert (hilo["posts"][-1]["body"], hilo["posts"][-1]["author_type"]) == ("Voy por la mitad", "agent")
+
+            bloqueo = await c.post(
+                f"{self.BASE}/tareas/{tropezada_id}/bloquear",
+                json={"motivo": "Falta acceso al servidor"},
+                headers=cabeceras_tropezado,
+            )
+            assert (bloqueo.status_code, bloqueo.json()["estado"]) == (200, "blocked")
+            tarde = await c.post(
+                f"{self.BASE}/tareas/{tropezada_id}/entregar",
+                json={"resultado": "listo"},
+                headers=cabeceras_tropezado,
+            )
+            assert (tarde.status_code, tarde.json()["detail"]["codigo"]) == (409, "estado_invalido")
+
+            entrega = await c.post(
+                f"{self.BASE}/tareas/{directa_id}/entregar",
+                json={"resultado": "  Resuelto: era el disco  "},
+                headers=cabeceras_directo,
+            )
+            assert (entrega.status_code, entrega.json()["estado"]) == (200, "done")
+
+            pendientes = (await c.get(f"{self.BASE}/tareas", params={"canal": slug})).json()
+            assert [t["number"] for t in pendientes["tareas"]] == [2]
+            hechas = (await c.get(f"{self.BASE}/tareas", params={"canal": slug, "estado": "done"})).json()
+            assert [t["number"] for t in hechas["tareas"]] == [1]
+
+        directa = await _recargar(db_session, directa)
+        assert (directa.status, directa.result) == ("done", "Resuelto: era el disco")
+        assert [p.kind for p in await board.posts_of(db_session, directa_id)] == [
+            "report",
+            "system",
+            "update",
+            "result",
+        ]
+        assert "board.task.complete" in await _acciones_de_auditoria(db_session, directa_id)
+        assert (await _recargar(db_session, tropezada)).blocked_reason == "Falta acceso al servidor"
+
+    async def test_un_miembro_crea_y_lista_por_el_api_interna(self, db_session, nodo, admin) -> None:
+        miembro, _asignado, _ajeno, canal = await self._escenario(db_session, nodo, admin)
+        base = await _tarea(db_session, canal, "Base")
+        slug, miembro_id = canal.slug, miembro.id
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, miembro)), base_url="http://t") as c:
+            creada = await c.post(
+                f"{self.BASE}/tareas",
+                json={
+                    "canal": slug,
+                    "titulo": "Delegada",
+                    "descripcion": "hazlo",
+                    "prioridad": 1,
+                    "depende_de": ["#1"],
+                },
+            )
+            assert creada.status_code == 201, creada.text
+            cuerpo = creada.json()
+            assert (cuerpo["number"], cuerpo["status"], cuerpo["waiting_for"]) == (2, "ready", [1])
+            assert cuerpo["created_by_agent_id"] == miembro_id
+            canales = (await c.get(f"{self.BASE}/canales")).json()
+            assert [x["slug"] for x in canales] == [slug]
+            listado = (await c.get(f"{self.BASE}/tareas", params={"canal": slug})).json()
+            assert [t["number"] for t in listado["tareas"]] == [2, 1]
+            detalle = (await c.get(f"{self.BASE}/tareas/{cuerpo['id']}")).json()
+            assert detalle["depends_on"] == [1]
+            assert [p["kind"] for p in detalle["posts"]] == ["report"]
+            por_numero = await c.get(f"{self.BASE}/tareas", params={"canal": slug, "numero": 2})
+            assert [t["id"] for t in por_numero.json()["tareas"]] == [cuerpo["id"]]
+            terminadas = await c.get(f"{self.BASE}/tareas", params={"canal": slug, "estado": "done"})
+            assert terminadas.json()["tareas"] == []
+        assert base.number == 1
+
+    async def test_las_tareas_se_pueden_indicar_por_numero(self, db_session, nodo, admin) -> None:
+        miembro, _asignado, _ajeno, canal = await self._escenario(db_session, nodo, admin)
+        otro = await _canal(db_session, admin, [miembro], nombre="Otro")
+        base = await _tarea(db_session, canal, "Base")
+        ajena = await _tarea(db_session, otro, "Ajena")
+        slug, base_id, ajena_id = canal.slug, base.id, ajena.id
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, miembro)), base_url="http://t") as c:
+            for referencia in ("#1", "1", base_id):
+                creada = await c.post(
+                    f"{self.BASE}/tareas",
+                    json={"canal": slug, "titulo": f"Depende de {referencia}", "depende_de": [referencia]},
+                )
+                assert creada.status_code == 201, (referencia, creada.text)
+                cuerpo = creada.json()
+                assert (cuerpo["depends_on"], cuerpo["waiting_for"]) == ([1], [1]), referencia
+
+            rechazos = (
+                ("#9", 404, "tarea_inexistente"),
+                ("nada", 404, "tarea_inexistente"),
+                (ajena_id, 422, "dependencia_invalida"),
+            )
+            for referencia, estado, codigo in rechazos:
+                respuesta = await c.post(
+                    f"{self.BASE}/tareas",
+                    json={"canal": slug, "titulo": "Rota", "depende_de": [referencia]},
+                )
+                assert (respuesta.status_code, respuesta.json()["detail"]["codigo"]) == (estado, codigo), referencia
+
+            for referencia, numero, depende in (("2", 2, [1]), ("%232", 2, [1]), (base_id, 1, [])):
+                detalle = await c.get(f"{self.BASE}/tareas/{referencia}")
+                assert detalle.status_code == 200, referencia
+                assert (detalle.json()["number"], detalle.json()["depends_on"]) == (numero, depende), referencia
+            for referencia in ("999", "nada"):
+                assert (await c.get(f"{self.BASE}/tareas/{referencia}")).status_code == 404, referencia
+
+    async def test_crear_con_un_canal_ajeno_o_inexistente_se_rechaza(self, db_session, nodo, admin) -> None:
+        miembro, _asignado, _ajeno, _ = await self._escenario(db_session, nodo, admin)
+        otro = await _canal(db_session, admin, [], nombre="Ajeno")
+        otro_slug = otro.slug
+        async with AsyncClient(transport=ASGITransport(app=self._app(db_session, miembro)), base_url="http://t") as c:
+            respuestas = [
+                await c.post(f"{self.BASE}/tareas", json={"canal": referencia, "titulo": "x"})
+                for referencia in (otro_slug, "no-existe", str(uuid.uuid4()))
+            ]
+            assert [r.status_code for r in respuestas] == [403, 404, 404]
+            assert respuestas[0].json()["detail"]["codigo"] == "no_miembro"
+            sin_cuerpo = await c.post(f"{self.BASE}/tareas", json={})
+            assert sin_cuerpo.status_code == 422
 
 
 def _app(db, usuario: User) -> FastAPI:

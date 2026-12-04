@@ -64,7 +64,7 @@ async def _tarea_del_agente(db: AsyncSession, agent: Agent, referencia: str, can
             [await _canal_del_agente(db, agent, canal_ref)] if canal_ref else await board.agent_channels(db, agent.id)
         )
         for canal in canales:
-            task = await board.scalar(
+            task = await db.scalar(
                 select(BoardTask).where(BoardTask.channel_id == canal.id, BoardTask.number == int(referencia))
             )
             if task is not None:
