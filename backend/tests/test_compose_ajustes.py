@@ -17,6 +17,7 @@ AJUSTES = (
     "board_max_attempts",
     "board_assign_interval_seconds",
     "board_max_assignments_per_tick",
+    "agent_token_mode",
 )
 
 
