@@ -10,13 +10,14 @@ Canales de trabajo donde personas y agentes crean tareas con hilo (pedido, avanc
 - Validación: batería en VM limpia antes de producción.
 
 ## Decisión de arquitectura
-`tasks.agent_id` es NOT NULL y existe el índice único `uq_tasks_one_running_per_agent`: una tarea de tablero no puede ser una fila de `tasks` sin agente.
+`tasks.agent_id` es NOT NULL y existe el índice único `uq_tasks_one_running_per_agent`: una tarea de tablero no puede ser una fila de `tasks` sin agente. Ese índice hoy es por `(agent_id, execution_lane)` con `status = 'running'`: una ejecución en curso por agente y clase.
 
 - Una tarea de tablero es una entidad propia (`board_tasks`).
 - Al asignarla, el **asignador** crea una `tasks` normal para el agente elegido, con `metadata.board_task_id`. Esa tarea corre por la cola durable sin cambios: lease, heartbeats, recuperación (#307), carriles y admisión.
 - `_claim_next_task` (el despachador) no se modifica. El riesgo queda acotado al asignador y al reflejo de estado.
 - Por qué asigna la plataforma y no "toma" el agente: un agente de la instancia solo corre cuando se le despacha una tarea; no hay proceso vivo que pida trabajo. El modelo pull llega con los Desktop en v2.
 - Las ejecuciones de tablero entran como clase `SEGUNDO_PLANO`: ceden ante el chat y respetan `CONCURRENCY_BACKGROUND_MAX`. Se identifica por `metadata.board_task_id` en `task_lanes.py`, sin marcar `background_job` (para no activar la continuación automática del chat).
+- Los carriles por clase vienen activados por defecto (`TASK_PARALLEL_LANES=true`): un chat del mismo agente corre junto a su ejecución de tablero. El tablero sigue con una ejecución a la vez por agente, porque todas comparten clase.
 
 ## Modelo de datos (migración `f2b3c4d5e6f7`, después de `e1a2b3c4d5f8`)
 ```
@@ -111,6 +112,8 @@ Permisos:
 ## Configuración
 `BOARD_MAX_ATTEMPTS` (3), `BOARD_ASSIGN_INTERVAL_SECONDS` (2), `BOARD_MAX_ASSIGNMENTS_PER_TICK` (4).
 
+En una instalación Docker el backend solo recibe lo que `docker-compose.yml` reenvía. Estas tres variables y las de cola y admisión (`TASK_PARALLEL_LANES`, `CONCURRENCY_SEMAPHORE`, `CONCURRENCY_INTERACTIVE_RESERVE`, `CONCURRENCY_BACKGROUND_MAX`, `CONCURRENCY_AGING_SECONDS`) están reenviadas con el mismo valor por defecto que el código; `tests/test_compose_ajustes.py` lo garantiza.
+
 ## Riesgos
 1. Saturar agentes con trabajo de tablero → clase `SEGUNDO_PLANO` y una ejecución de tablero a la vez por agente.
 2. Tareas que siempre fallan y se reintentan sin fin → tope de intentos y paso a `failed`.
@@ -126,11 +129,14 @@ Permisos:
 5. Un agente no miembro no puede listar, crear ni publicar en el canal.
 6. Un agente no puede publicar ni cerrar una tarea asignada a otro.
 7. Reinicio del backend con una tarea de tablero en curso: se recupera o se reasigna, sin duplicar el resultado.
-8. Con trabajo de tablero saturando, un chat del mismo agente entra por la reserva interactiva.
+8. Con trabajo de tablero saturando, un chat del mismo agente entra sin esperar: los carriles por clase vienen activados por defecto y la clase `SEGUNDO_PLANO` nunca ocupa el último cupo (con `CONCURRENCY_SEMAPHORE` ≥ 2; la reserva interactiva es opcional).
 9. Cada acción queda en auditoría.
 10. V2: canal, columnas, hilo y actualización en tiempo real.
 11. Instalación sin canales: sin cambios respecto a hoy.
 12. Suite completa, ruff, OpenAPI regenerado y CI en verde.
+13. Un agente delega con `depende_de` indicado por número y la tarea delegada se completa.
+14. El toolset del tablero está en la API y activado en `config.yaml` solo en los miembros de un canal.
+15. El log del backend termina sin trazas, excepciones no manejadas ni 500.
 
 ## Plan
 1. Modelo, migración y servicio (estados, dependencias) con tests unitarios.

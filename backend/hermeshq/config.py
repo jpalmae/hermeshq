@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     concurrency_interactive_reserve: int = 0
     concurrency_background_max: int = 0
     concurrency_aging_seconds: int = 300
-    task_parallel_lanes: bool = False
+    task_parallel_lanes: bool = True
     # Max wall-clock seconds a single task execution may run.
     task_timeout_seconds: int = 3600
     task_queue_poll_seconds: float = Field(default=1.0, gt=0, le=60)

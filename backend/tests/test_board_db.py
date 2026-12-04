@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from hermeshq.config import Settings
 from hermeshq.core.security import get_current_user, require_admin
 from hermeshq.database import get_db_session
 from hermeshq.models.activity import ActivityLog
@@ -644,6 +645,36 @@ class TestElChatEntraConElTableroLleno:
             ejecuciones[1]: admision.SEGUNDO_PLANO,
             chat.id: admision.CHAT,
         }
+
+    async def test_por_defecto_el_chat_del_mismo_agente_corre_junto_a_su_tarea_de_tablero(
+        self, db_engine, db_session, nodo, admin
+    ) -> None:
+        assert Settings.model_fields["task_parallel_lanes"].default is True
+        agente = await _agente(db_session, nodo, "Agente Uno")
+        canal = await _canal(db_session, admin, [agente], nombre="Por defecto")
+        ejecuciones = []
+        for numero in (1, 2):
+            tarea = await _tarea(db_session, canal, f"Tablero {numero}")
+            await board_assigner.assign(db_session, tarea, agente)
+            ejecuciones.append(tarea.last_execution_task_id)
+        chat = Task(agent_id=agente.id, prompt="chat", queued_at=utcnow() + timedelta(milliseconds=50))
+        db_session.add(chat)
+        await db_session.commit()
+
+        ajustes = settings_with(concurrency_semaphore=8, task_parallel_lanes=True)
+        with patch("hermeshq.services.agent_supervisor.get_settings", return_value=ajustes):
+            supervisor = make_supervisor(_fabrica(db_engine))
+            assert await _reclama(supervisor) == ejecuciones[0]
+            assert await _reclama(supervisor) == chat.id
+            assert supervisor._admitted_classes() == [admision.CHAT, admision.CRON, admision.SEGUNDO_PLANO]
+            assert await _reclama(supervisor) is None
+
+        async with _fabrica(db_engine)() as session:
+            filas = await session.execute(
+                select(Task.id, Task.execution_lane).where(Task.id.in_([ejecuciones[0], chat.id]))
+            )
+            carriles = dict(filas.all())
+        assert carriles == {ejecuciones[0]: admision.SEGUNDO_PLANO, chat.id: admision.CHAT}
 
 
 class TestApiInternaDeAgentes:
