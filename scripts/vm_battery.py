@@ -835,7 +835,7 @@ def b4_board_recuperacion():
     canal = CTX["board_channel"]
     _, t = req("POST", f"/board/channels/{canal}/tasks", CTX["admin"], {
         "title": "Recuperación",
-        "body": "Escribe un ensayo largo sobre redes (2000 palabras).",
+        "body": "Escribe un ensayo largo sobre redes (2000 palabras) directamente como respuesta final, en texto plano. No generes archivos, no uses herramientas y no bloquees la tarea: la respuesta escrita es el resultado.",
     })
     tid = t["id"]
     t0 = time.time()
@@ -986,7 +986,7 @@ def b9_board_chat_del_mismo_agente_a_la_vez():
         "POST",
         f"/board/channels/{creado['id']}/tasks",
         CTX["admin"],
-        {"title": "Ensayo largo", "body": "Escribe un ensayo largo sobre redes (2000 palabras)."},
+        {"title": "Ensayo largo", "body": "Escribe un ensayo largo sobre redes (2000 palabras) directamente como respuesta final, en texto plano. No generes archivos, no uses herramientas y no bloquees la tarea: la respuesta escrita es el resultado."},
     )
     if not isinstance(tarea, dict) or "id" not in tarea:
         raise Fail(f"crear tarea larga → {tarea}")
