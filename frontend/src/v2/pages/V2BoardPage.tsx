@@ -534,7 +534,12 @@ export function V2BoardPage() {
                         <div key={post.id} style={{ padding: "8px 12px", border: "1px solid var(--v2-border)", borderRadius: 8 }}>
                           <div className="v2-agent-meta">
                             {post.author_name ?? post.author_type} ·{" "}
-                            {POST_KIND_LABEL[post.kind] ? t(POST_KIND_LABEL[post.kind]) : post.kind} ·{" "}
+                            {post.kind === "update" && post.author_type === "user"
+                              ? t("v2.boardComment")
+                              : POST_KIND_LABEL[post.kind]
+                                ? t(POST_KIND_LABEL[post.kind])
+                                : post.kind}{" "}
+                            ·{" "}
                             {new Date(post.created_at).toLocaleString()}
                           </div>
                           <p style={{ whiteSpace: "pre-wrap", fontSize: 13, marginTop: 4 }}>{post.body}</p>

@@ -145,7 +145,7 @@ describe("V2BoardPage: tablero de trabajo compartido", () => {
     expect(screen.getAllByText(/Falta acceso/).length).toBeGreaterThan(0);
   });
 
-  it("una tarea bloqueada ofrece desbloquear y cancelar, y el aviso es un texto legible", async () => {
+  it("una tarea bloqueada ofrece desbloquear y cancelar, con aviso legible y hilo bien etiquetado", async () => {
     mundo.pagina = { total: 1, items: [tarea({ id: "t3", number: 3, title: "Migrar", status: "blocked" })] };
     mundo.detalle = {
       ...tarea({ id: "t3", number: 3, title: "Migrar", status: "blocked", blocked_reason: "Falta acceso al servidor" }),
@@ -159,6 +159,7 @@ describe("V2BoardPage: tablero de trabajo compartido", () => {
           created_at: FECHA,
         },
         { id: "p2", author_name: null, author_type: "system", kind: "system", body: "Asignada a Agente Uno.", created_at: FECHA },
+        { id: "p3", author_name: "Mia", author_type: "user", kind: "update", body: "Reviso el disco", created_at: FECHA },
       ],
     };
     pintar();
@@ -166,6 +167,7 @@ describe("V2BoardPage: tablero de trabajo compartido", () => {
     expect(screen.getByText("Mitad del análisis hecho")).toBeInTheDocument();
     expect(screen.getByText(/Agente Uno · Avance ·/)).toBeInTheDocument();
     expect(screen.getByText(/Sistema ·/)).toBeInTheDocument();
+    expect(screen.getByText(/Mia · Comentario ·/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Desbloquear" }));
     await waitFor(() => expect(acciones.accion.mutateAsync).toHaveBeenCalledWith({ taskId: "t3", action: "unblock" }));
