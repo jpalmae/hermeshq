@@ -1040,10 +1040,28 @@ def g1_login_throttle():
 # ── Main ───────────────────────────────────────────────────────────────
 
 
+def esperar_al_frontend(segundos=180):
+    t0 = time.time()
+    while time.time() - t0 < segundos:
+        try:
+            estado, _ = req("GET", "/settings/public", base=BASE, timeout=5)
+            if estado == 200:
+                return round(time.time() - t0)
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(2)
+    return None
+
+
 def main():
     if not PUGET_KEY:
         print("falta PUGET_KEY", file=sys.stderr)
         return 2
+    listo = esperar_al_frontend()
+    if listo is None:
+        print(f"el frontend no respondió en 180s; sigo igual", flush=True)
+    else:
+        print(f"frontend atendiendo {listo}s después de empezar", flush=True)
     CTX.update(secret=f"bat-puget-{RUN}", node_id=None)
     plan = [
         ("A1", "contenedores core arriba y healthy", a1_containers),
