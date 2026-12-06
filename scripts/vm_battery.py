@@ -9,6 +9,7 @@ Deja el detalle en ~/battery-report.json y sale con 1 si algo falla.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -1013,6 +1014,44 @@ def b9_board_chat_del_mismo_agente_a_la_vez():
     return f"el chat arrancó {espera:.0f}s después de encolarse, con la tarea de tablero del mismo agente aún en curso"
 
 
+def b10_board_agente_de_acceso_completo_conserva_sus_herramientas():
+    semilla = f"hermeshq-bateria-{RUN}"
+    esperado = hashlib.sha256(semilla.encode()).hexdigest()[:16]
+    canal = CTX["board_channel"]
+    _, t = req(
+        "POST",
+        f"/board/channels/{canal}/tasks",
+        CTX["admin"],
+        {
+            "title": "Herramientas intactas",
+            "body": (
+                "Tienes que usar la herramienta execute_code. Ejecuta en Python: "
+                f"import hashlib; hashlib.sha256(b'{semilla}').hexdigest()[:16] "
+                "y entrega con hq_board_entregar únicamente ese valor hexadecimal. No lo deduzcas ni lo inventes."
+            ),
+        },
+    )
+    if not isinstance(t, dict) or "id" not in t:
+        raise Fail(f"crear tarea de herramientas → {t}")
+    hecha = _board_wait_task(t["id"], 900)
+    resultado = str(hecha.get("result") or "")
+    _, tareas = req("GET", f"/tasks?agent_id={hecha.get('assigned_agent_id')}&limit=50", CTX["admin"])
+    ejecucion = next(
+        (x for x in (tareas if isinstance(tareas, list) else []) if (x.get("metadata") or {}).get("board_task_id") == t["id"]),
+        None,
+    )
+    llamadas = ""
+    if ejecucion:
+        detalle = req("GET", f"/tasks/{ejecucion['id']}", CTX["admin"])[1]
+        llamadas = json.dumps((detalle or {}).get("tool_calls") or [], ensure_ascii=False)
+    if hecha["status"] != "done" or esperado not in resultado or "execute_code" not in llamadas:
+        raise Fail(
+            f"estado={hecha['status']} resultado={resultado[:60]!r} esperaba {esperado} "
+            f"execute_code={'sí' if 'execute_code' in llamadas else 'no'}"
+        )
+    return "el agente technical del canal ejecutó código y entregó el hash correcto"
+
+
 # ── G. Seguridad (al final: bloquea un usuario) ────────────────────────
 
 
@@ -1178,6 +1217,7 @@ def main():
     check("B7", "tablero: el toolset del tablero solo lo tienen los miembros de un canal", b7_board_toolset_solo_miembros)
 
     check("B9", "tablero: con los valores por defecto, un chat del mismo agente corre junto a su tarea de tablero", b9_board_chat_del_mismo_agente_a_la_vez)
+    check("B10", "tablero: un agente de acceso completo conserva sus herramientas dentro del canal", b10_board_agente_de_acceso_completo_conserva_sus_herramientas)
     check("D5", "cola durable: recuperación tras reinicio del backend", d5_recovery)
     check("G1", "seguridad: throttle de login + auditoría", g1_login_throttle)
     check("B8", "tablero: el log del backend termina sin excepciones ni 500", b8_backend_sin_excepciones)
