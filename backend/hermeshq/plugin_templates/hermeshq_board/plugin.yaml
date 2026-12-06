@@ -1,0 +1,11 @@
+name: hermeshq_board
+version: "1.0.0"
+description: Lets an agent work on shared boards of tasks across people and agents
+author: HermesHQ
+provides_tools:
+  - hq_board_listar
+  - hq_board_crear_tarea
+  - hq_board_ver
+  - hq_board_publicar
+  - hq_board_bloquear
+  - hq_board_entregar

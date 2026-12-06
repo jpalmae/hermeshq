@@ -205,5 +205,29 @@ def resolve_effective_toolsets(
     return enabled, disabled
 
 
+def perfil_de_acceso_completo(profile_slug: str | None) -> bool:
+    return not get_runtime_profile(profile_slug)["defaults"]["enabled_toolsets"]
+
+
+def sigue_los_toolsets_estandar(profile_slug: str | None) -> bool:
+    defaults = set(get_runtime_profile(profile_slug)["defaults"]["enabled_toolsets"] or [])
+    return set(STANDARD_ENABLED_TOOLSETS) <= defaults
+
+
+def toolsets_heredados(
+    profile_slug: str | None, enabled_toolsets: list[str] | None, disabled_toolsets: list[str] | None
+) -> list[str]:
+    """Enabled toolsets of an agent after inheriting the standard ones. Only the profiles whose
+    defaults already include the standard set follow it; the others keep exactly what they have."""
+    actuales = list(enabled_toolsets or [])
+    if not sigue_los_toolsets_estandar(profile_slug):
+        return actuales
+    deshabilitados = set(disabled_toolsets or [])
+    for toolset in STANDARD_ENABLED_TOOLSETS:
+        if toolset not in actuales and toolset not in deshabilitados:
+            actuales.append(toolset)
+    return actuales
+
+
 def terminal_allowed_for_profile(profile_slug: str | None) -> bool:
     return normalize_runtime_profile_slug(profile_slug) != "standard"

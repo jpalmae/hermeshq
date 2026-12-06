@@ -5,6 +5,14 @@ from hermeshq.models.app_settings import AppSettings
 from hermeshq.models.aprobacion import Aprobacion, EventoAprobacion
 from hermeshq.models.audit_log import AuditLog
 from hermeshq.models.base import Base
+from hermeshq.models.board import (
+    BoardChannel,
+    BoardChannelAgent,
+    BoardChannelUser,
+    BoardPost,
+    BoardTask,
+    BoardTaskDep,
+)
 from hermeshq.models.bot_channel import BotChannel, PublicChatDeliveryPref, UserChannelIdentity
 from hermeshq.models.capability_request import CapabilityRequest
 from hermeshq.models.cloud import CloudBinding, CloudPlatform, CloudTenant
@@ -46,6 +54,12 @@ __all__ = [
     "AgentTemplate",
     "AppSettings",
     "AuditLog",
+    "BoardChannel",
+    "BoardChannelAgent",
+    "BoardChannelUser",
+    "BoardPost",
+    "BoardTask",
+    "BoardTaskDep",
     "Base",
     "BotChannel",
     "CapabilityRequest",

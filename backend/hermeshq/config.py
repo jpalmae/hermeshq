@@ -62,10 +62,13 @@ class Settings(BaseSettings):
     concurrency_interactive_reserve: int = 0
     concurrency_background_max: int = 0
     concurrency_aging_seconds: int = 300
-    task_parallel_lanes: bool = False
+    task_parallel_lanes: bool = True
     # Max wall-clock seconds a single task execution may run.
     task_timeout_seconds: int = 3600
     task_queue_poll_seconds: float = Field(default=1.0, gt=0, le=60)
+    board_max_attempts: int = Field(default=3, ge=1, le=10)
+    board_assign_interval_seconds: float = Field(default=2.0, gt=0, le=60)
+    board_max_assignments_per_tick: int = Field(default=4, ge=1, le=100)
     task_lease_seconds: int = Field(default=45, ge=15, le=600)
     task_heartbeat_seconds: int = Field(default=10, ge=5, le=300)
     task_max_attempts: int = Field(default=3, ge=1, le=20)

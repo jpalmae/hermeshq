@@ -487,20 +487,47 @@ class TestAudioPlugin(unittest.TestCase):
 
 
 class TestBootstrapInheritance(unittest.TestCase):
+    def _heredar(self, perfil, habilitados, deshabilitados=None):
+        from hermeshq.services.runtime_profiles import toolsets_heredados
+
+        return toolsets_heredados(perfil, habilitados, deshabilitados)
+
     def test_inheritance_respects_disabled_toolsets(self):
         """Verify that the inheritance logic skips toolsets in disabled_toolsets."""
-        from hermeshq.services.runtime_profiles import STANDARD_ENABLED_TOOLSETS
+        heredados = self._heredar("standard", ["hermeshq_web_search"], ["hermeshq_pdf"])
 
-        current_toolsets = ["hermeshq_web_search"]
-        disabled_set = {"hermeshq_pdf"}
+        self.assertIn("hermeshq_web_search", heredados)
+        self.assertIn("hermeshq_audio", heredados)
+        self.assertNotIn("hermeshq_pdf", heredados)
 
-        for ts in STANDARD_ENABLED_TOOLSETS:
-            if ts not in current_toolsets and ts not in disabled_set:
-                current_toolsets.append(ts)
+    def test_an_agent_without_profile_follows_the_standard_set(self):
+        self.assertEqual(self._heredar(None, [], []), self._heredar("standard", [], []))
 
-        self.assertIn("hermeshq_web_search", current_toolsets)
-        self.assertIn("hermeshq_audio", current_toolsets)
-        self.assertNotIn("hermeshq_pdf", current_toolsets)
+    def test_a_restart_does_not_change_a_technical_agent(self):
+        self.assertEqual(self._heredar("technical", [], []), [])
+        self.assertEqual(self._heredar("technical", ["file"], ["browser"]), ["file"])
+
+    def test_a_restart_does_not_change_a_cloud_tenant_agent(self):
+        from hermeshq.services.runtime_profiles import BUILTIN_RUNTIME_PROFILES
+
+        perfil = next(item for item in BUILTIN_RUNTIME_PROFILES if item["slug"] == "cloud-tenant")
+        propios = list(perfil["defaults"]["enabled_toolsets"])
+
+        self.assertEqual(self._heredar("cloud-tenant", propios, []), propios)
+        self.assertNotIn("code_execution", self._heredar("cloud-tenant", propios, []))
+
+    def test_only_the_standard_profile_follows_the_standard_set(self):
+        from hermeshq.services.runtime_profiles import (
+            BUILTIN_RUNTIME_PROFILES,
+            STANDARD_ENABLED_TOOLSETS,
+            sigue_los_toolsets_estandar,
+        )
+
+        for perfil in BUILTIN_RUNTIME_PROFILES:
+            esperado = set(STANDARD_ENABLED_TOOLSETS) <= set(perfil["defaults"]["enabled_toolsets"])
+            self.assertEqual(sigue_los_toolsets_estandar(perfil["slug"]), esperado, perfil["slug"])
+        self.assertTrue(sigue_los_toolsets_estandar("standard"))
+        self.assertFalse(sigue_los_toolsets_estandar("technical"))
 
 
 # ---------------------------------------------------------------------------
@@ -604,33 +631,19 @@ class TestProviderEnvResolution(unittest.TestCase):
 class TestProviderErrorDetection(unittest.TestCase):
     """Verify that provider errors (429, auth, quota) are detected correctly."""
 
-    def setUp(self):
-        self.patterns = (
-            "API call failed",
-            "rate limit",
-            "Rate limit",
-            "429",
-            "401",
-            "403",
-            "Authentication",
-            "timeout",
-            "Connection",
-            "service unavailable",
-            "internal server error",
-            "insufficient_quota",
-            "insufficient quota",
-            "quota exceeded",
-            "credits",
-            "billing",
-            "overloaded",
-            "capacity",
-        )
-
     def _detect(self, text: str) -> bool:
-        return any(p.lower() in text.lower() for p in self.patterns) and len(text) < 300
+        from hermeshq.services.hermes_runtime import es_error_de_proveedor
+
+        return es_error_de_proveedor(text)
 
     def test_detects_429(self):
         self.assertTrue(self._detect("429 Too Many Requests"))
+
+    def test_detects_401(self):
+        self.assertTrue(self._detect("Error code: 401 - incorrect API key"))
+
+    def test_detects_403(self):
+        self.assertTrue(self._detect("HTTP 403 Forbidden"))
 
     def test_detects_rate_limit(self):
         self.assertTrue(self._detect("Rate limit exceeded"))
@@ -647,10 +660,53 @@ class TestProviderErrorDetection(unittest.TestCase):
     def test_does_not_flag_normal_response(self):
         self.assertFalse(self._detect("Hello! How can I help you today?"))
 
+    def test_does_not_flag_empty_response(self):
+        self.assertFalse(self._detect(""))
+        self.assertFalse(self._detect(None))
+
     def test_does_not_flag_long_response_with_429(self):
         """Long responses that happen to contain '429' should NOT be flagged."""
         long_text = "This is a very long response. " * 50 + " The number 429 appeared."
         self.assertFalse(self._detect(long_text))
+
+    def test_does_not_flag_an_error_code_hidden_inside_a_path(self):
+        respuesta = (
+            "Archivo creado con el contenido exacto `HOLA-BATERIA`. "
+            "MEDIA:/app/workspaces/agent-19e377af-bc84-4d6c-b420-9219403435f3/output/nota.txt"
+        )
+        self.assertFalse(self._detect(respuesta))
+
+    def test_does_not_flag_a_delivered_file_even_next_to_error_words(self):
+        self.assertFalse(self._detect("El informe de billing está adjunto. FILE:/app/workspaces/a1/informe.pdf"))
+        self.assertFalse(self._detect("**MEDIA:** /app/workspaces/a1/output/nota.txt\nTimeout del paso 2: 403 s"))
+
+    def test_does_not_flag_a_number_that_is_not_an_error_code(self):
+        self.assertFalse(self._detect("Listo. Se crearon 429 usuarios."))
+        self.assertFalse(self._detect("El intento 401 tardó 3 segundos."))
+
+    def test_does_not_flag_everyday_words_without_error_context(self):
+        for texto in (
+            "Connection established to the database.",
+            "El timeout del proxy es de 30 segundos.",
+            "Reviso la capacity del disco y te aviso.",
+            "El informe de billing está listo.",
+            "The Authentication module is configured.",
+        ):
+            self.assertFalse(self._detect(texto), texto)
+
+    def test_flags_everyday_words_next_to_error_context(self):
+        for texto in (
+            "Request timeout error",
+            "Connection refused by the API",
+            "billing error: payment failed",
+            "You have insufficient credits",
+            "API credits exhausted",
+        ):
+            self.assertTrue(self._detect(texto), texto)
+
+    def test_flags_a_code_next_to_error_words(self):
+        self.assertTrue(self._detect("API request failed with status 429"))
+        self.assertTrue(self._detect("Request limit reached: 429"))
 
 
 if __name__ == "__main__":

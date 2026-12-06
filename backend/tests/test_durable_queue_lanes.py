@@ -10,7 +10,7 @@ from conftest import requires_database
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from hermeshq.config import get_settings
+from hermeshq.config import Settings, get_settings
 from hermeshq.models.agent import Agent
 from hermeshq.models.base import utcnow
 from hermeshq.models.node import Node
@@ -142,13 +142,44 @@ async def test_without_parallel_lanes_the_agent_stays_serialized(db_engine, db_s
     await db_session.commit()
     engine, _ = db_engine
     session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
-    supervisor = make_supervisor(session_factory)
+    ajustes = settings_with(task_parallel_lanes=False)
+    with patch("hermeshq.services.agent_supervisor.get_settings", return_value=ajustes):
+        supervisor = make_supervisor(session_factory)
 
-    first = await supervisor._claim_next_task()
-    second = await supervisor._claim_next_task()
+        first = await supervisor._claim_next_task()
+        second = await supervisor._claim_next_task()
 
     assert first is not None and first[0] == cron.id
     assert second is None
+
+
+async def test_parallel_lanes_are_on_by_default(db_engine, db_session) -> None:
+    assert Settings.model_fields["task_parallel_lanes"].default is True
+    agent = await agent_fixture(db_session)
+    now = utcnow()
+    cron = Task(agent_id=agent.id, prompt="cron", queued_at=now, metadata_json={"scheduled": True})
+    chat = Task(agent_id=agent.id, prompt="chat", queued_at=now + timedelta(milliseconds=1))
+    otro_cron = Task(
+        agent_id=agent.id,
+        prompt="otro cron",
+        queued_at=now + timedelta(milliseconds=2),
+        metadata_json={"scheduled": True},
+    )
+    db_session.add_all([cron, chat, otro_cron])
+    await db_session.commit()
+    engine, _ = db_engine
+    session_factory = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    ajustes = settings_with(task_parallel_lanes=Settings.model_fields["task_parallel_lanes"].default)
+    with patch("hermeshq.services.agent_supervisor.get_settings", return_value=ajustes):
+        supervisor = make_supervisor(session_factory)
+
+        first = await supervisor._claim_next_task()
+        second = await supervisor._claim_next_task()
+        third = await supervisor._claim_next_task()
+
+    assert first is not None and first[0] == cron.id
+    assert second is not None and second[0] == chat.id
+    assert third is None
 
 
 async def test_reserved_slot_keeps_room_for_chat(db_engine, db_session) -> None:

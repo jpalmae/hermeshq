@@ -32,7 +32,11 @@ from hermeshq.services.managed_capabilities import (
     plugin_templates_root,
 )
 from hermeshq.services.provider_catalog import normalize_runtime_provider
-from hermeshq.services.runtime_profiles import get_runtime_profile
+from hermeshq.services.runtime_profiles import (
+    STANDARD_ENABLED_TOOLSETS,
+    get_runtime_profile,
+    perfil_de_acceso_completo,
+)
 from hermeshq.services.secret_vault import SecretVault
 
 from .cache import (
@@ -822,12 +826,18 @@ class HermesInstallationManager:
         # Hermes requires an explicit plugins.enabled list in config.yaml to
         # load plugins from the plugins/ directory; without it, plugins are
         # discovered but skipped. We include every plugin slug in enabled_toolsets
-        # that has a corresponding directory in HERMES_HOME/plugins/.
+        # that has a corresponding directory in HERMES_HOME/plugins/. The profiles
+        # with full access also get the standard plugins, unless disabled.
         plugins_root = hermes_home / "plugins"
         if plugins_root.exists():
             installed_plugin_dirs = {p.name for p in plugins_root.iterdir() if p.is_dir()}
             # enabled_toolsets contains slugs like "hermeshq_ms365_mail"
             plugins_to_enable = [slug for slug in (agent.enabled_toolsets or []) if slug in installed_plugin_dirs]
+            if perfil_de_acceso_completo(agent.runtime_profile):
+                deshabilitados = set(agent.disabled_toolsets or [])
+                for slug in STANDARD_ENABLED_TOOLSETS:
+                    if slug in installed_plugin_dirs and slug not in plugins_to_enable and slug not in deshabilitados:
+                        plugins_to_enable.append(slug)
             if "hermeshq_guard" in installed_plugin_dirs:
                 plugins_to_enable.append("hermeshq_guard")
             if plugins_to_enable:

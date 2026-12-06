@@ -49,6 +49,7 @@ export function V2Shell() {
     { to: "/v2/agents", label: t("nav.agents") },
     { to: "/v2/builder", label: "✨ Builder" },
     { to: "/v2/tasks", label: t("nav.tasks") },
+    { to: "/v2/board", label: t("nav.board") },
     { to: "/v2/schedules", label: t("nav.schedules") },
     { to: "/v2/comms", label: t("nav.comms") },
     { to: "/v2/audit", label: t("nav.audit") },

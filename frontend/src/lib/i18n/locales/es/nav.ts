@@ -2,6 +2,7 @@ const ns: Record<string, string> = {
   "nav.overview": "Resumen",
   "nav.agents": "Agentes",
   "nav.tasks": "Tareas",
+  "nav.board": "Tablero",
   "nav.schedules": "Programaciones",
   "nav.users": "Usuarios",
   "nav.nodes": "Nodos",

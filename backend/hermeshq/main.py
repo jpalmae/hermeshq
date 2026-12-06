@@ -63,6 +63,9 @@ from hermeshq.routers import (
     webhooks,
 )
 from hermeshq.routers import settings as settings_router
+from hermeshq.routers.board import router as board_router
+from hermeshq.routers.board_control import control_router as board_control_router
+from hermeshq.routers.board_internal import internal_router as board_internal_router
 from hermeshq.routers.bot_channels import canales_router as bot_channels_router
 from hermeshq.routers.bot_channels import identidades_router as channel_identities_router
 from hermeshq.routers.cloud import router as cloud_router
@@ -72,6 +75,7 @@ from hermeshq.routers.public_chat_test_page import router as public_chat_test_ro
 from hermeshq.routers.public_chat_widget import router as public_chat_widget_router
 from hermeshq.routers.ssh_destinations import router as ssh_destinations_router
 from hermeshq.schemas.common import HealthResponse
+from hermeshq.services import board_assigner
 from hermeshq.services.agent_identity import derive_agent_identity
 from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.comms_router import CommsRouter
@@ -89,11 +93,11 @@ from hermeshq.services.provider_catalog import BUILTIN_PROVIDERS, normalize_runt
 from hermeshq.services.pty_manager import PTYManager
 from hermeshq.services.public_chat_service import PublicChatService
 from hermeshq.services.runtime_profiles import (
-    STANDARD_ENABLED_TOOLSETS,
     missing_standard_skills,
     normalize_runtime_profile_slug,
     teams_for_mail_agents,
     terminal_allowed_for_profile,
+    toolsets_heredados,
 )
 from hermeshq.services.runtime_runner_client import RuntimeRunnerClient
 from hermeshq.services.scheduler import SchedulerService
@@ -230,18 +234,13 @@ async def bootstrap_defaults(secret_vault: SecretVault | None = None) -> None:
 
             # ── Inherit new standard toolsets ──────────────────────────
             # Any toolset added to STANDARD_ENABLED_TOOLSETS is automatically
-            # inherited by existing agents on upgrade. This is additive only —
-            # it never removes toolsets an agent already has, and respects
-            # any toolsets the agent has explicitly disabled.
-            current_toolsets = list(agent.enabled_toolsets or [])
-            disabled_set = set(agent.disabled_toolsets or [])
-            changed = False
-            for ts in STANDARD_ENABLED_TOOLSETS:
-                if ts not in current_toolsets and ts not in disabled_set:
-                    current_toolsets.append(ts)
-                    changed = True
-            if changed:
-                agent.enabled_toolsets = current_toolsets
+            # inherited on upgrade by the agents whose profile follows the
+            # standard set. This is additive only — it never removes toolsets
+            # an agent already has, and respects any toolsets the agent has
+            # explicitly disabled.
+            heredados = toolsets_heredados(agent.runtime_profile, agent.enabled_toolsets, agent.disabled_toolsets)
+            if heredados != list(agent.enabled_toolsets or []):
+                agent.enabled_toolsets = heredados
             faltantes = missing_standard_skills(agent.enabled_toolsets, agent.skills)
             if faltantes:
                 agent.skills = [*(agent.skills or []), *faltantes]
@@ -411,6 +410,16 @@ async def lifespan(app: FastAPI):
     app.state.scheduler = SchedulerService(AsyncSessionLocal, app.state.supervisor.submit_task)
     await app.state.supervisor.bootstrap_runtime()
     await app.state.scheduler.start()
+    app.state.board_emisor = board_assigner.creador_de_emisor(app.state.event_broker, AsyncSessionLocal)
+    app.state.board_assigner = board_assigner.crear_asignador(
+        AsyncSessionLocal,
+        app.state.board_emisor,
+        app.state.supervisor,
+        interval_seconds=settings.board_assign_interval_seconds,
+        max_attempts=settings.board_max_attempts,
+        max_per_tick=settings.board_max_assignments_per_tick,
+    )
+    app.state.board_assigner.start()
     app.state.gateway_bootstrap_task = asyncio.create_task(app.state.gateway_supervisor.bootstrap_gateways())
     app.state.enterprise_bootstrap_task = asyncio.create_task(app.state.enterprise_gateways.bootstrap())
     if app.state.runtime_runner_client is not None:
@@ -455,6 +464,7 @@ async def lifespan(app: FastAPI):
     app.state._cleanup_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await app.state._cleanup_task
+    await app.state.board_assigner.stop()
     await app.state.public_chat_service.stop_purge_loop()
     gateway_bootstrap_task = getattr(app.state, "gateway_bootstrap_task", None)
     if gateway_bootstrap_task:
@@ -535,6 +545,9 @@ app.include_router(users.router, prefix=settings.api_prefix)
 app.include_router(permission_policies.router, prefix=settings.api_prefix)
 app.include_router(bot_channels_router, prefix=settings.api_prefix)
 app.include_router(channel_identities_router, prefix=settings.api_prefix)
+app.include_router(board_router, prefix=settings.api_prefix)
+app.include_router(board_internal_router, prefix=settings.api_prefix)
+app.include_router(board_control_router, prefix=settings.api_prefix)
 app.include_router(audit.router, prefix=settings.api_prefix)
 app.include_router(mcp_server.router)
 app.include_router(desktop_gateway.router)

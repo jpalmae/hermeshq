@@ -23,7 +23,7 @@ class TestFormato:
         cuerpo, firma = token[3:].split(".")
         otro = ca.emitir("intruso", "t1", "x1", 3, 600)[3:].split(".")[0]
         assert ca.decodificar(f"v2.{otro}.{firma}") is None
-        assert ca.decodificar(token[:-2] + "AA") is None
+        assert ca.decodificar(f"v2.{cuerpo}.{('B' if firma[0] == 'A' else 'A')}{firma[1:]}") is None
         assert ca.decodificar(create_agent_service_token("ag")) is None
         monkeypatch.setattr(time, "time", lambda: 10**10)
         assert ca.decodificar(token) is None

@@ -921,6 +921,9 @@ class AgentSupervisor:
     async def submit_task(self, task_id: str) -> None:
         self._dispatch_wakeup.set()
 
+    def wake_dispatcher(self) -> None:
+        self._dispatch_wakeup.set()
+
     async def _run_claimed_task(self, task_id: str, claim_token: str) -> None:
         execution_task: asyncio.Task | None = None
         heartbeat_task: asyncio.Task | None = None
