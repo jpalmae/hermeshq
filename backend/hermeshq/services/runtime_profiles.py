@@ -205,6 +205,10 @@ def resolve_effective_toolsets(
     return enabled, disabled
 
 
+def perfil_de_acceso_completo(profile_slug: str | None) -> bool:
+    return not get_runtime_profile(profile_slug)["defaults"]["enabled_toolsets"]
+
+
 def sigue_los_toolsets_estandar(profile_slug: str | None) -> bool:
     defaults = set(get_runtime_profile(profile_slug)["defaults"]["enabled_toolsets"] or [])
     return set(STANDARD_ENABLED_TOOLSETS) <= defaults

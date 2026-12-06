@@ -30,6 +30,8 @@ from hermeshq.routers import board_control, board_internal, internal_control
 from hermeshq.services import admision, board, board_assigner, external_actions
 from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.board import BoardError
+from hermeshq.services.hermes_runtime import toolsets_efectivos_para_el_runtime
+from hermeshq.services.runtime_profiles import STANDARD_ENABLED_TOOLSETS
 from hermeshq.services.task_lanes import task_class, task_class_expression
 from tests.test_durable_queue_lanes import make_supervisor, settings_with, wait_until
 
@@ -195,6 +197,25 @@ class TestCanales:
             await board.create_channel(db_session, name="Otro", agent_ids=[str(uuid.uuid4())])
         assert agente_malo.value.status == 422
         await db_session.rollback()
+
+    async def test_entrar_en_un_canal_no_le_quita_las_herramientas_a_un_agente_de_acceso_completo(
+        self, db_session, nodo, admin
+    ) -> None:
+        tecnico = await _agente(db_session, nodo, "Agente Tecnico")
+        tecnico.runtime_profile = "technical"
+        tecnico.enabled_toolsets = []
+        estandar = await _agente(db_session, nodo, "Agente Estandar")
+        estandar.runtime_profile = "standard"
+        estandar.enabled_toolsets = list(STANDARD_ENABLED_TOOLSETS)
+        await db_session.commit()
+
+        await _canal(db_session, admin, [tecnico, estandar])
+
+        assert tecnico.enabled_toolsets == [board.BOARD_TOOLSET]
+        efectivos = toolsets_efectivos_para_el_runtime(tecnico.runtime_profile, tecnico.enabled_toolsets, None)[0]
+        assert efectivos == []
+        del_estandar = toolsets_efectivos_para_el_runtime(estandar.runtime_profile, estandar.enabled_toolsets, None)[0]
+        assert del_estandar == [*STANDARD_ENABLED_TOOLSETS, board.BOARD_TOOLSET]
 
     async def test_quitar_el_agente_retira_el_toolset(self, db_session, nodo, admin) -> None:
         agente = await _agente(db_session, nodo, "Agente Uno")

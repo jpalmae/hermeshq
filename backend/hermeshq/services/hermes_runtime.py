@@ -21,11 +21,12 @@ from hermeshq.services.execution_lease import (
     lease_settings,
 )
 from hermeshq.services.hermes_installation import HermesInstallationManager
+from hermeshq.services.managed_capabilities import list_managed_plugins
 from hermeshq.services.permission_enforcer import PermissionEnforcer, enforceable_egress_domains, llm_egress_hosts
 from hermeshq.services.provider_catalog import normalize_runtime_provider
 from hermeshq.services.runner_heartbeat import HeartbeatChannel
 from hermeshq.services.runtime_base import RuntimeBase, RuntimeExecutionError, RuntimeExecutionResult
-from hermeshq.services.runtime_profiles import resolve_effective_toolsets
+from hermeshq.services.runtime_profiles import perfil_de_acceso_completo, resolve_effective_toolsets
 from hermeshq.services.runtime_runner_client import RuntimeRunnerClient
 from hermeshq.services.secret_vault import SecretVault
 from hermeshq.services.toolsets_pedido import exposicion_activa, filtrar_para_tarea, seleccion_progresiva_detallada
@@ -55,6 +56,21 @@ _ERROR_DE_PROVEEDOR_CONTEXTO = re.compile(
 )
 _REFERENCIA_DE_ARCHIVO = re.compile(r"(?i)\b(MEDIA|FILE):")
 _LARGO_MAXIMO_ERROR = 300
+
+
+def toolsets_efectivos_para_el_runtime(
+    profile_slug: str | None, enabled_toolsets: list[str] | None, disabled_toolsets: list[str] | None
+) -> tuple[list[str], list[str]]:
+    """The profiles with full access (technical, security) mean every toolset, and their enabled
+    list only holds additions. The platform adds managed plugins to it, like the board when the
+    agent joins a channel, and hermes would then load those plugins alone. A list made only of
+    managed plugins keeps the full access: the plugins are enabled through config.yaml."""
+    habilitados, deshabilitados = resolve_effective_toolsets(profile_slug, enabled_toolsets, disabled_toolsets)
+    if habilitados and perfil_de_acceso_completo(profile_slug):
+        gestionados = {plugin["toolset"] for plugin in list_managed_plugins()}
+        if set(habilitados) <= gestionados:
+            habilitados = []
+    return habilitados, deshabilitados
 
 
 def es_error_de_proveedor(texto: str) -> bool:
@@ -941,7 +957,7 @@ class HermesRuntime(RuntimeBase):
             process_env["HERMESHQ_POLICY_MASTER"] = policy_master.strip()
         if fallback_override:
             process_env = {**process_env, **self._fallback_env(agent, fallback_override.get("api_key"))}
-        enabled_toolsets, disabled_toolsets = resolve_effective_toolsets(
+        enabled_toolsets, disabled_toolsets = toolsets_efectivos_para_el_runtime(
             agent.runtime_profile,
             agent.enabled_toolsets,
             agent.disabled_toolsets,
