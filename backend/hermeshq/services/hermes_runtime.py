@@ -36,23 +36,19 @@ logger = logging.getLogger(__name__)
 _ERROR_DE_PROVEEDOR_PALABRAS = (
     "API call failed",
     "rate limit",
-    "Authentication",
-    "timeout",
-    "Connection",
     "service unavailable",
     "internal server error",
     "insufficient_quota",
     "insufficient quota",
     "quota exceeded",
-    "credits",
-    "billing",
     "overloaded",
-    "capacity",
 )
+_ERROR_DE_PROVEEDOR_GENERICAS = ("Authentication", "timeout", "Connection", "credits", "billing", "capacity")
 _ERROR_DE_PROVEEDOR_CODIGOS = re.compile(r"\b(401|403|429)\b")
 _ERROR_DE_PROVEEDOR_CONTEXTO = re.compile(
-    r"(?i)\b(error|errors|http|api|too many|unauthori[sz]ed|forbidden|request|requests|limit|exceed|exceeded"
-    r"|failed|failure|denied|quota)\b"
+    r"(?i)\b(error|errors|failed|failure|http|api|too many|unauthori[sz]ed|forbidden|request|requests|limit"
+    r"|exceed|exceeded|exhausted|denied|quota|insufficient|refused|reset|unavailable|unreachable"
+    r"|timed out|try again|retry)\b"
 )
 _REFERENCIA_DE_ARCHIVO = re.compile(r"(?i)\b(MEDIA|FILE):")
 _LARGO_MAXIMO_ERROR = 300
@@ -84,7 +80,10 @@ def es_error_de_proveedor(texto: str) -> bool:
     bajo = raw.lower()
     if any(patron.lower() in bajo for patron in _ERROR_DE_PROVEEDOR_PALABRAS):
         return True
-    return bool(_ERROR_DE_PROVEEDOR_CODIGOS.search(raw)) and bool(_ERROR_DE_PROVEEDOR_CONTEXTO.search(raw))
+    codigo_o_generica = bool(_ERROR_DE_PROVEEDOR_CODIGOS.search(raw)) or any(
+        patron.lower() in bajo for patron in _ERROR_DE_PROVEEDOR_GENERICAS
+    )
+    return codigo_o_generica and bool(_ERROR_DE_PROVEEDOR_CONTEXTO.search(raw))
 
 
 DEFAULT_REQUEST_OVERRIDES = {"parallel_tool_calls": False}

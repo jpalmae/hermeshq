@@ -684,6 +684,26 @@ class TestProviderErrorDetection(unittest.TestCase):
         self.assertFalse(self._detect("Listo. Se crearon 429 usuarios."))
         self.assertFalse(self._detect("El intento 401 tardó 3 segundos."))
 
+    def test_does_not_flag_everyday_words_without_error_context(self):
+        for texto in (
+            "Connection established to the database.",
+            "El timeout del proxy es de 30 segundos.",
+            "Reviso la capacity del disco y te aviso.",
+            "El informe de billing está listo.",
+            "The Authentication module is configured.",
+        ):
+            self.assertFalse(self._detect(texto), texto)
+
+    def test_flags_everyday_words_next_to_error_context(self):
+        for texto in (
+            "Request timeout error",
+            "Connection refused by the API",
+            "billing error: payment failed",
+            "You have insufficient credits",
+            "API credits exhausted",
+        ):
+            self.assertTrue(self._detect(texto), texto)
+
     def test_flags_a_code_next_to_error_words(self):
         self.assertTrue(self._detect("API request failed with status 429"))
         self.assertTrue(self._detect("Request limit reached: 429"))
