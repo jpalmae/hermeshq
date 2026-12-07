@@ -516,6 +516,30 @@ def chat_send(sid, token, content):
     return chat_sse(f"/public/chat/sessions/{sid}/messages", {"X-Session-Token": token, **CHAT_H}, {"content": content})
 
 
+def d4b_pi_runtime():
+    agente = must(
+        "POST",
+        "/agents",
+        CTX["admin"],
+        {
+            "node_id": CTX["node_id"],
+            "name": "Bat Pi",
+            "slug": f"bat-pi-{RUN}",
+            "runtime_profile": "standard",
+            "runtime_type": "pi",
+            "pi_config": {"tools": ["read", "bash", "edit"], "thinking_level": "off", "project_trust": "always"},
+            "provider": "openai-codex",
+            "model": MODEL,
+            "use_provider_default": False,
+            "api_key_ref": CTX["secret"],
+            "base_url": PUGET_URL,
+        },
+        expect=(200, 201),
+    )
+    start_agent(agente["id"])
+    return task_says(agente["id"], "Responde únicamente con el texto PI_OK y nada más.", CTX["admin"], needle="PI_OK", timeout=600)
+
+
 def e1_chat_memory():
     created, CTX["chat_key"] = chat_key(f"bat chat {RUN}")
     CTX["chat_key_id"] = created["id"]
@@ -1155,6 +1179,7 @@ def main():
         ("D2", "4 agentes en paralelo", d2_parallel),
         ("D3", "mismo agente: tareas en serie", d3_serial),
         ("D4", "policy deny_all: LLM pasa, dominio no permitido bloqueado", d4_deny_all_egress),
+        ("D4b", "agente con runtime Pi arranca y ejecuta una tarea", d4b_pi_runtime),
     ]:
         check(cid, name, fn)
     for cid, name, fn in [
