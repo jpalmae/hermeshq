@@ -62,6 +62,15 @@ Reglas de red de una política (`network_rules`):
   herramientas que carga el runtime.
 - `POST /api/agents/{id}/test-permission` devuelve además `tool_loaded`.
 
+## Fallos del proveedor de modelo
+Con los agentes leyendo webs, una respuesta corta que solo *contiene* un error (por ejemplo la
+salida de un script: `ERROR HTTPError 403`) se tomaba por un fallo del proveedor: la tarea se
+marcaba como fallida y se relanzaba. Ahora la tarea falla cuando el motor lo reporta
+(`engine_failure`, que el runner toma de `failed`/`error` de Hermes) y no por el aspecto del texto.
+La heurística anterior queda solo como respaldo para resultados sin ese dato, y además no se
+aplica si la respuesta menciona una dirección ajena al proveedor del agente o si la ejecución ya
+usó herramientas.
+
 ## Validación
 - Backend: `tests/test_red_abierta.py`.
 - Batería de la VM (N1-N6): lista de la instalación en caliente, red abierta por política, red

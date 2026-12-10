@@ -708,6 +708,35 @@ class TestProviderErrorDetection(unittest.TestCase):
         self.assertTrue(self._detect("API request failed with status 429"))
         self.assertTrue(self._detect("Request limit reached: 429"))
 
+    def _detect_en_contexto(self, text: str, hosts=None, uso_herramientas=False) -> bool:
+        from hermeshq.services.hermes_runtime import es_error_de_proveedor
+
+        return es_error_de_proveedor(text, hosts, uso_herramientas)
+
+    def test_does_not_flag_the_output_of_a_tool_that_reached_other_sites(self):
+        salida = "SONDA https://example.org/ ERROR HTTPError 403\nSONDA https://example.com/ ERROR URLError"
+        self.assertFalse(self._detect_en_contexto(salida, ["puget.sixmanager.io"], True))
+        self.assertFalse(self._detect_en_contexto(salida, ["puget.sixmanager.io"], False))
+        self.assertFalse(
+            self._detect_en_contexto(
+                "La API de terceros devolvió rate limit (https://api.tercero.com/v1)", ["puget.sixmanager.io"]
+            )
+        )
+
+    def test_still_flags_provider_errors_that_name_the_model_endpoint(self):
+        self.assertTrue(
+            self._detect_en_contexto(
+                "403 Client Error: Forbidden for url: https://puget.sixmanager.io/v1", ["puget.sixmanager.io"]
+            )
+        )
+        self.assertTrue(self._detect_en_contexto("Error code: 401 - incorrect API key", ["puget.sixmanager.io"], False))
+        self.assertFalse(self._detect_en_contexto("Error code: 401 - incorrect API key", ["puget.sixmanager.io"], True))
+
+    def test_after_using_tools_a_generic_phrase_is_not_a_provider_error(self):
+        self.assertFalse(self._detect_en_contexto("HTTP 403 Forbidden", ["puget.sixmanager.io"], True))
+        self.assertTrue(self._detect_en_contexto("Rate limit exceeded", ["puget.sixmanager.io"], True))
+        self.assertTrue(self._detect_en_contexto("HTTP 403 Forbidden", ["puget.sixmanager.io"], False))
+
 
 if __name__ == "__main__":
     unittest.main()

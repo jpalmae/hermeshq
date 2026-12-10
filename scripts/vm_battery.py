@@ -578,8 +578,8 @@ def n1_egress_api():
     for clave in ("from_environment", "extras", "effective", "applied"):
         if clave not in d:
             raise Fail(f"falta {clave} en /settings/egress")
-    if PUGET_HOST not in d["effective"]:
-        raise Fail("la lista de la instalación no trae el proveedor")
+    if f".{PUGET_HOST}" not in d["effective"]:
+        raise Fail(f"la lista de la instalación no trae el proveedor: {d['effective']}")
     antes = _sonda("hermeshq-backend", "https://example.org/")
     status, _ = req("PUT", "/settings/egress/extras", CTX["admin"], {"extras": ["dominio malo"]})
     if status != 422:
@@ -687,8 +687,10 @@ def n6_codigo():
     )
     t = wait_task(new_task(CTX["agent_n"], pedido, CTX["admin"], "red-codigo")["id"], CTX["admin"], 900)
     texto = t.get("response") or ""
-    if t["status"] != "completed" or "SONDA https://example.org/ 200" not in texto or "SONDA https://example.com/ ERROR" not in texto:
-        raise Fail(f"status={t['status']} salida={texto[:300]!r}")
+    denegado = "SONDA https://example.com/ ERROR URLError" in texto
+    alcanzado = "SONDA https://example.org/" in texto and "SONDA https://example.org/ ERROR URLError" not in texto
+    if t["status"] != "completed" or not denegado or not alcanzado:
+        raise Fail(f"status={t['status']} salida={texto[:300]!r} error={(t.get('error_message') or '')[:160]!r}")
     return "execute_code llega a lo permitido y no a lo denegado"
 
 

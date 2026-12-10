@@ -23,7 +23,7 @@ from hermeshq.services.execution_lease import (
 )
 from hermeshq.services.hermes_installation import HermesInstallationManager
 from hermeshq.services.managed_capabilities import list_managed_plugins
-from hermeshq.services.permission_enforcer import PermissionEnforcer
+from hermeshq.services.permission_enforcer import PermissionEnforcer, llm_egress_hosts
 from hermeshq.services.provider_catalog import normalize_runtime_provider
 from hermeshq.services.runner_heartbeat import HeartbeatChannel
 from hermeshq.services.runtime_base import RuntimeBase, RuntimeExecutionError, RuntimeExecutionResult
@@ -70,7 +70,23 @@ def toolsets_efectivos_para_el_runtime(
     return habilitados, deshabilitados
 
 
-def es_error_de_proveedor(texto: str) -> bool:
+_URL_EN_RESPUESTA = re.compile(r"(?i)\bhttps?://([a-z0-9.-]+\.[a-z]{2,})", re.IGNORECASE)
+
+
+def _menciona_url_ajena(texto: str, hosts_del_modelo: list[str] | None) -> bool:
+    if not hosts_del_modelo:
+        return False
+    propios = {host.lower().strip(".") for host in hosts_del_modelo if host}
+    for host in _URL_EN_RESPUESTA.findall(texto):
+        host = host.lower().strip(".")
+        if not any(host == propio or host.endswith(f".{propio}") for propio in propios):
+            return True
+    return False
+
+
+def es_error_de_proveedor(
+    texto: str, hosts_del_modelo: list[str] | None = None, uso_herramientas: bool = False
+) -> bool:
     """hermes-agent catches API errors (429, timeout, auth) and returns them as normal
     text responses instead of raising errors. A response that delivers a file is a
     real answer, and an error code only counts on its own and next to error words: the
@@ -78,9 +94,13 @@ def es_error_de_proveedor(texto: str) -> bool:
     raw = (texto or "").strip()
     if len(raw) >= _LARGO_MAXIMO_ERROR or _REFERENCIA_DE_ARCHIVO.search(raw):
         return False
+    if _menciona_url_ajena(raw, hosts_del_modelo):
+        return False
     bajo = raw.lower()
     if any(patron.lower() in bajo for patron in _ERROR_DE_PROVEEDOR_PALABRAS):
         return True
+    if uso_herramientas:
+        return False
     codigo_o_generica = bool(_ERROR_DE_PROVEEDOR_CODIGOS.search(raw)) or any(
         patron.lower() in bajo for patron in _ERROR_DE_PROVEEDOR_GENERICAS
     )
@@ -1321,7 +1341,14 @@ class HermesRuntime(RuntimeBase):
 
         raw_response = str(final_result.get("final_response") or "").strip()
 
-        if es_error_de_proveedor(raw_response):
+        fallo_del_motor = final_result.get("engine_failure")
+        if fallo_del_motor:
+            raise RuntimeExecutionError(str(fallo_del_motor.get("error") or raw_response))
+        if "engine_failure" not in final_result and es_error_de_proveedor(
+            raw_response,
+            llm_egress_hosts([effective_base_url, agent.fallback_base_url]),
+            bool(final_result.get("tool_calls")),
+        ):
             raise RuntimeExecutionError(raw_response)
 
         # ── Parse MEDIA:/FILE: references and collect response attachments ──

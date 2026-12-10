@@ -258,3 +258,41 @@ class TestArranqueDelProxy:
     def test_sin_lista_en_modo_permitidos_no_arranca(self, tmp_path: Path) -> None:
         sh, guion = self._instalar(tmp_path)
         assert self._correr(sh, guion).returncode == 1
+
+
+class AgenteConModelo(Agente):
+    runtime_profile = "technical"
+
+    def __init__(self) -> None:
+        self.enabled_toolsets = []
+        self.disabled_toolsets = []
+        self.base_url = "https://puget.sixmanager.io/v1"
+        self.fallback_base_url = None
+
+
+class TestLoQueVeElAgenteConModelo:
+    def test_la_red_cerrada_incluye_el_propio_modelo_como_en_el_runtime(self) -> None:
+        red = permisos_efectivos(AgenteConModelo(), politica(deny_all=True, allow_domains=[".a.com"]))["network"]
+        assert red["allow_domains"] == [".a.com", "puget.sixmanager.io"]
+
+    def test_la_red_abierta_nunca_deniega_el_propio_modelo(self) -> None:
+        red = permisos_efectivos(AgenteConModelo(), politica(deny_all=False, deny_domains=["puget.sixmanager.io"]))[
+            "network"
+        ]
+        assert red["deny_domains"] == []
+
+
+class TestFalloDelMotor:
+    def test_el_runner_propaga_el_fallo_que_reporta_hermes_y_nada_mas(self) -> None:
+        from hermeshq.scripts.hermes_task_runner import _engine_failure, build_result_payload
+
+        agotado = {"failed": True, "error": "429 Too Many Requests", "failure_reason": "rate_limited"}
+        assert _engine_failure(agotado) == {"error": "429 Too Many Requests", "reason": "rate_limited"}
+        assert (
+            _engine_failure({"completed": True, "final_response": "SONDA https://example.org/ ERROR HTTPError 403"})
+            is None
+        )
+        assert _engine_failure({"completed": False, "error": "Response truncated due to output length limit"}) is None
+        esperado = {"error": "429 Too Many Requests", "reason": "rate_limited"}
+        assert build_result_payload(agotado, "texto", [], [])["engine_failure"] == esperado
+        assert build_result_payload({"api_calls": 0}, "texto", [], [])["engine_failure"] is None

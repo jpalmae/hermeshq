@@ -269,6 +269,13 @@ def _usage_from_agent(agent) -> dict:
     return usage
 
 
+def _engine_failure(result: dict) -> dict | None:
+    error = result.get("error")
+    if not error or not (result.get("failed") or result.get("failure_reason")):
+        return None
+    return {"error": str(error)[:500], "reason": result.get("failure_reason") or "failed"}
+
+
 def build_result_payload(result: dict, final_response: str, messages: list, tool_calls: list) -> dict:
     assistant_messages = [message for message in messages if message.get("role") == "assistant"]
     api_calls = result.get("api_calls")
@@ -278,6 +285,7 @@ def build_result_payload(result: dict, final_response: str, messages: list, tool
         "final_response": final_response,
         "messages": messages,
         "tool_calls": tool_calls,
+        "engine_failure": _engine_failure(result),
         "tokens_used": max(256, len(str(result).split())),
         "iterations": iterations,
         "usage": usage_from_result(result),

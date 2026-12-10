@@ -32,7 +32,10 @@ def asegurar_hosts_del_modelo(network_policy: dict | None, base_urls: list) -> d
 
 def permisos_efectivos(agent: object, policy: PermissionPolicy | None) -> dict:
     """What the runtime will really apply to an agent: its network and its loaded toolsets."""
-    red = politica_de_red(getattr(agent, "runtime_profile", None), policy)
+    red = asegurar_hosts_del_modelo(
+        politica_de_red(getattr(agent, "runtime_profile", None), policy),
+        [getattr(agent, "base_url", None), getattr(agent, "fallback_base_url", None)],
+    )
     if red is None:
         modo, origen = "installation", "installation"
     elif red["deny_all"]:
