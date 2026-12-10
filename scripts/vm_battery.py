@@ -1220,8 +1220,13 @@ def b10_board_agente_de_acceso_completo_conserva_sus_herramientas():
     )
     llamadas = ""
     if ejecucion:
-        detalle = req("GET", f"/tasks/{ejecucion['id']}", CTX["admin"])[1]
-        llamadas = json.dumps((detalle or {}).get("tool_calls") or [], ensure_ascii=False)
+        # el tablero marca la tarea hecha un instante antes de que la ejecución guarde sus llamadas
+        for _ in range(20):
+            detalle = req("GET", f"/tasks/{ejecucion['id']}", CTX["admin"])[1]
+            llamadas = json.dumps((detalle or {}).get("tool_calls") or [], ensure_ascii=False)
+            if "execute_code" in llamadas:
+                break
+            time.sleep(1)
     if hecha["status"] != "done" or esperado not in resultado or "execute_code" not in llamadas:
         raise Fail(
             f"estado={hecha['status']} resultado={resultado[:60]!r} esperaba {esperado} "
