@@ -37,6 +37,7 @@ import {
 } from "../../api/settings";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useI18n } from "../../lib/i18n";
+import { pestañaPedida } from "../settingsTab";
 
 const GeneralTab = lazy(() => import("../../components/settings/GeneralTab"));
 const RuntimeTab = lazy(() => import("../../components/settings/RuntimeTab").then((m) => ({ default: m.RuntimeTab })));
@@ -146,6 +147,10 @@ export function V2SettingsPage() {
   const permanentlyDeletePublicChatKey = usePermanentlyDeletePublicChatKey();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    const pedida = pestañaPedida(window.location.search, TAB_GROUPS.flatMap((group) => group.tabs.map((tab) => tab.id)));
+    if (pedida) {
+      return pedida as SettingsTab;
+    }
     const stored = localStorage.getItem(TAB_STORAGE_KEY);
     return (stored as SettingsTab) || "general";
   });
