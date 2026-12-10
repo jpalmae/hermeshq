@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+
+import type { Agent } from "../../types/api";
+import { I18nProvider } from "../../lib/i18n";
+
+const consulta = (data: unknown) => ({ data, isLoading: false });
+const mutacion = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false });
+const probar = vi.fn();
+let red: unknown = { mode: "open", allow_domains: [], deny_domains: [], source: "profile" };
+
+vi.mock("../../api/permissionPolicies", () => ({
+  usePermissionPolicies: () => consulta([]),
+  useEffectivePermissions: () => consulta({ network: red, toolsets: ["safe", "file"], disabled_toolsets: [], full_access: false }),
+  useTestPermission: () => ({ ...mutacion(), mutateAsync: probar }),
+}));
+vi.mock("../../api/agents", () => ({ useUpdateAgent: mutacion }));
+
+const { V2AgentPermissionsTab } = await import("./V2AgentPermissionsTab");
+
+function pintar() {
+  render(
+    <MemoryRouter>
+      <I18nProvider locale="es">
+        <V2AgentPermissionsTab agent={{ id: "ag-1", permission_policy_id: null, permission_policy_ids: [] } as unknown as Agent} isAdmin />
+      </I18nProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe("V2AgentPermissionsTab: red efectiva", () => {
+  beforeEach(() => {
+    probar.mockReset();
+  });
+
+  it("sin política muestra la red abierta del perfil y su origen", () => {
+    red = { mode: "open", allow_domains: [], deny_domains: [], source: "profile" };
+    pintar();
+    expect(screen.getByText("Red abierta")).toBeTruthy();
+    expect(screen.getByText(/Predeterminado del perfil/)).toBeTruthy();
+    expect(screen.getByText("No hay dominios denegados.")).toBeTruthy();
+  });
+
+  it("con política cerrada muestra sus dominios y el nombre de la política", () => {
+    red = { mode: "closed", allow_domains: [".openai.com"], deny_domains: [], source: "policy:Role: Cauteloso" };
+    pintar();
+    expect(screen.getByText("Red cerrada")).toBeTruthy();
+    expect(screen.getByText(/Role: Cauteloso/)).toBeTruthy();
+    expect(screen.getByText(".openai.com")).toBeTruthy();
+  });
+
+  it("Probar permiso aclara que es una simulación y avisa si la herramienta no está cargada", async () => {
+    red = { mode: "open", allow_domains: [], deny_domains: [], source: "profile" };
+    probar.mockResolvedValue({ allowed: true, reason: null, policy_name: null, requires_approval: false, tool_loaded: false });
+    pintar();
+    expect(screen.getByText(/Simulación: no ejecuta nada/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Probar" }));
+    expect(await screen.findByText("Permitido")).toBeTruthy();
+    expect(await waitFor(() => screen.getByRole("alert").textContent)).toContain("no tiene cargada la herramienta");
+  });
+
+  it("confirma cuando la herramienta sí está cargada", async () => {
+    red = { mode: "installation", allow_domains: [], deny_domains: [], source: "installation" };
+    probar.mockResolvedValue({ allowed: true, reason: null, policy_name: null, requires_approval: false, tool_loaded: true });
+    pintar();
+    fireEvent.change(screen.getByDisplayValue("ls -la"), { target: { value: "/workspace" } });
+    fireEvent.click(screen.getByRole("button", { name: "Probar" }));
+    expect(await screen.findByText("Este agente tiene cargada esa herramienta.")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

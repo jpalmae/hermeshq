@@ -41,14 +41,15 @@ _RESERVED_ENV = {
 class NetworkPolicy(BaseModel):
     deny_all: bool = False
     allow_domains: list[str] = Field(default_factory=list)
+    deny_domains: list[str] = Field(default_factory=list)
 
-    @field_validator("allow_domains")
+    @field_validator("allow_domains", "deny_domains")
     @classmethod
-    def validate_allow_domains(cls, value: list[str]) -> list[str]:
+    def validate_domains(cls, value: list[str]) -> list[str]:
         if len(value) > 256:
             raise ValueError("Too many domains")
         if sum(len(item) for item in value) > 16 * 1024:
-            raise ValueError("Allowlist is too large")
+            raise ValueError("Domain list is too large")
         for item in value:
             if not _egress_domain_re.fullmatch(item):
                 raise ValueError("Invalid domain entry")
@@ -675,11 +676,25 @@ def _egress_image() -> str:
     return image
 
 
+def _egress_layout(policy: NetworkPolicy | None) -> tuple[bool, bool]:
+    """Which proxies an execution gets: the shared one and a private one of its own."""
+    if policy is None:
+        return True, False
+    return False, not policy.deny_all
+
+
 def build_egress_container_command(
     container_name: str,
     network_name: str,
     allow_domains: list[str],
+    deny_domains: list[str] | None = None,
+    open_egress: bool = False,
 ) -> list[str]:
+    env_arguments = ["--env", f"RUNTIME_EGRESS_ALLOWLIST={','.join(allow_domains)}"]
+    if deny_domains:
+        env_arguments += ["--env", f"RUNTIME_EGRESS_DENYLIST={','.join(deny_domains)}"]
+    if open_egress:
+        env_arguments += ["--env", "RUNTIME_EGRESS_MODE=open"]
     return [
         shutil.which("docker") or "/usr/local/bin/docker",
         "run",
@@ -718,8 +733,7 @@ def build_egress_container_command(
         "/var/log/squid:rw,noexec,nosuid,size=16m,uid=13,gid=13,mode=0770",
         "--tmpfs",
         "/var/spool/squid:rw,noexec,nosuid,size=16m,uid=13,gid=13,mode=0770",
-        "--env",
-        f"RUNTIME_EGRESS_ALLOWLIST={','.join(allow_domains)}",
+        *env_arguments,
         _egress_image(),
     ]
 
@@ -767,15 +781,17 @@ async def _execute_container(request: ExecutionRequest) -> AsyncIterator[bytes]:
 
         workspace_volume = await _resolve_workspace_volume()
         policy = request.network_policy
-        deny_all = policy is not None and policy.deny_all
-        execution_network = await _prepare_execution_network(request.execution_id, include_egress=not deny_all)
+        shared_egress, open_egress = _egress_layout(policy)
+        execution_network = await _prepare_execution_network(request.execution_id, include_egress=shared_egress)
         await _ensure_ssh_relay_attached(request.agent_id, execution_network)
-        if deny_all and policy is not None and policy.allow_domains:
+        if policy is not None and (open_egress or policy.allow_domains):
             egress_container_name = f"hq-egress-{request.execution_id.hex}"
             egress_command = build_egress_container_command(
                 egress_container_name,
                 execution_network,
                 policy.allow_domains,
+                policy.deny_domains,
+                open_egress,
             )
             await _docker_output(*egress_command[1:])
             await _connect_egress_upstream(egress_container_name)

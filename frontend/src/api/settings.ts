@@ -201,3 +201,37 @@ export function useGenerateOverride() {
     },
   });
 }
+
+
+export interface EgressSettings {
+  from_environment: string[];
+  extras: string[];
+  effective: string[];
+  applied: boolean;
+}
+
+export function useEgressSettings(enabled = true) {
+  return useQuery({
+    queryKey: ["settings", "egress"],
+    queryFn: async () => {
+      const { data } = await apiClient.get<EgressSettings>("/settings/egress");
+      return data;
+    },
+    enabled,
+  });
+}
+
+export function useUpdateEgressExtras() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (extras: string[]) => {
+      const { data } = await apiClient.put<EgressSettings>("/settings/egress/extras", { extras });
+      return data;
+    },
+    onSuccess: async (data) => {
+      queryClient.setQueryData(["settings", "egress"], data);
+      await queryClient.invalidateQueries({ queryKey: ["settings", "egress"] });
+      await queryClient.invalidateQueries({ queryKey: ["effective-permissions"] });
+    },
+  });
+}

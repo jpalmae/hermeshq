@@ -540,6 +540,146 @@ def d4b_pi_runtime():
     return task_says(agente["id"], "Responde únicamente con el texto PI_OK y nada más.", CTX["admin"], needle="PI_OK", timeout=600)
 
 
+ENSAYO = "Escribe un ensayo larguísimo (5000 palabras) sobre la historia del imperio romano, sin resumir."
+
+
+def _sonda(contenedor, url):
+    # (código de la conexión al proxy, código de la respuesta). 000 = sin respuesta.
+    rc, out, err = docker_raw(
+        "exec", contenedor, "curl", "-s", "-o", "/dev/null", "-w", "%{http_connect} %{http_code}",
+        "-x", "http://runtime-egress:3128", "--max-time", "25", url,
+    )
+    partes = out.split()
+    if len(partes) != 2:
+        raise Fail(f"sonda a {url} sin respuesta (rc={rc}): {err.strip()[:160]}")
+    return partes[0] if partes[0] != "000" else partes[1]
+
+
+def _tarea_larga(agent_id, titulo):
+    return new_task(agent_id, ENSAYO, CTX["admin"], titulo)["id"]
+
+
+def _red_de(agent_id):
+    return must("GET", f"/agents/{agent_id}/effective-permissions", CTX["admin"])["network"]
+
+
+def n1_egress_api():
+    d = must("GET", "/settings/egress", CTX["admin"])
+    for clave in ("from_environment", "extras", "effective", "applied"):
+        if clave not in d:
+            raise Fail(f"falta {clave} en /settings/egress")
+    if PUGET_HOST not in d["effective"]:
+        raise Fail("la lista de la instalación no trae el proveedor")
+    antes = _sonda("hermeshq-backend", "https://example.org/")
+    status, _ = req("PUT", "/settings/egress/extras", CTX["admin"], {"extras": ["dominio malo"]})
+    if status != 422:
+        raise Fail(f"dominio inválido aceptado → HTTP {status}")
+    status, _ = req("PUT", "/settings/egress/extras", CTX["admin"], {"extras": [PUGET_HOST]})
+    if status != 422:
+        raise Fail(f"dominio con y sin punto aceptado → HTTP {status}")
+    d2 = must("PUT", "/settings/egress/extras", CTX["admin"], {"extras": [*d["extras"], ".example.org"]})
+    if d2.get("applied") is not True or ".example.org" not in d2["effective"]:
+        raise Fail(f"no quedó en la lista: {d2}")
+    con = _sonda("hermeshq-backend", "https://example.org/")
+    must("PUT", "/settings/egress/extras", CTX["admin"], {"extras": d["extras"]})
+    sin = _sonda("hermeshq-backend", "https://example.org/")
+    if (antes, con, sin) != ("403", "200", "403"):
+        raise Fail(f"antes={antes} añadido={con} quitado={sin}")
+    return f"antes={antes} añadido={con} quitado={sin}; dominio inválido y duplicado rechazados"
+
+
+def n2_red_abierta():
+    pol = must(
+        "POST",
+        "/permission-policies",
+        CTX["admin"],
+        {"name": f"Bat Abierta {RUN}", "description": "batería", "network_rules": {"deny_all": False, "deny_domains": [".example.com"]}},
+    )
+    CTX["policy_abierta"] = pol["id"]
+    agente = make_agent(f"Bat N {RUN}", profile="standard", policy_id=pol["id"])
+    CTX["agent_n"] = agente["id"]
+    tid = _tarea_larga(agente["id"], "red-abierta-largo")
+    run = find_container("hq-run-")
+    egress = find_container("hq-egress-")
+    env = docker("inspect", egress, "--format", "{{json .Config.Env}}")
+    if "RUNTIME_EGRESS_MODE=open" not in env or "RUNTIME_EGRESS_DENYLIST=.example.com" not in env:
+        raise Fail(f"el proxy privado no está en modo abierto: {env[:220]}")
+    abierto, denegado, libre = _sonda(run, "https://example.org/"), _sonda(run, "https://example.com/"), _sonda(run, "https://example.net/")
+    local = _sonda(run, "http://10.255.255.254/")
+    tarea = wait_task(tid, CTX["admin"], 900)
+    if (abierto, denegado, libre, local) != ("200", "403", "200", "403"):
+        raise Fail(f"example.org={abierto} example.com={denegado} example.net={libre} red-local={local}")
+    if tarea["status"] != "completed":
+        raise Fail(f"la tarea terminó {tarea['status']}: {(tarea.get('error_message') or '')[:120]}")
+    return f"example.org={abierto} example.com={denegado} example.net={libre} red-local={local}; tarea completed"
+
+
+def n3_red_cerrada():
+    must("PUT", f"/permission-policies/{CTX['policy_abierta']}", CTX["admin"], {"network_rules": {"deny_all": True, "allow_domains": [".example.org"]}})
+    tid = _tarea_larga(CTX["agent_n"], "red-cerrada-largo")
+    run = find_container("hq-run-")
+    egress = find_container("hq-egress-")
+    env = docker("inspect", egress, "--format", "{{json .Config.Env}}")
+    if "RUNTIME_EGRESS_MODE=open" in env or ".example.org" not in env or PUGET_HOST not in env:
+        raise Fail(f"el proxy privado no refleja la política cerrada: {env[:220]}")
+    abierto, denegado, libre = _sonda(run, "https://example.org/"), _sonda(run, "https://example.com/"), _sonda(run, "https://example.net/")
+    local = _sonda(run, "http://10.255.255.254/")
+    tarea = wait_task(tid, CTX["admin"], 900)
+    if (abierto, denegado, libre, local) != ("200", "403", "403", "403"):
+        raise Fail(f"example.org={abierto} example.com={denegado} example.net={libre} red-local={local}")
+    if tarea["status"] != "completed":
+        raise Fail(f"la tarea terminó {tarea['status']}: {(tarea.get('error_message') or '')[:120]}")
+    return f"example.org={abierto} example.com={denegado} example.net={libre} red-local={local}; tarea completed"
+
+
+def n4_efectiva():
+    tecnico = _red_de(CTX["agent_a"])
+    cerrada = _red_de(CTX["agent_b"])
+    estandar = make_agent(f"Bat S {RUN}", profile="standard")
+    lista = _red_de(estandar["id"])
+    if tecnico["mode"] != "open" or tecnico["source"] != "profile":
+        raise Fail(f"perfil technical sin política → {tecnico}")
+    if cerrada["mode"] != "closed" or not cerrada["source"].startswith("policy:") or PUGET_HOST not in cerrada["allow_domains"]:
+        raise Fail(f"política cerrada → {cerrada}")
+    if lista["mode"] != "installation":
+        raise Fail(f"perfil standard sin política → {lista}")
+    actual = _red_de(CTX["agent_n"])
+    if actual["mode"] != "closed" or actual["allow_domains"] != [".example.org", PUGET_HOST]:
+        raise Fail(f"tras cerrar la política → {actual}")
+    return "technical=abierta por perfil; standard=lista de la instalación; políticas=cerrada con su lista"
+
+
+def n5_probar_permiso():
+    con_politica = must("POST", f"/agents/{CTX['agent_n']}/test-permission", CTX["admin"], {"tool": "bash", "input": {"command": "ls -la"}})
+    if con_politica.get("allowed") is not True or con_politica.get("tool_loaded") is not False:
+        raise Fail(f"terminal sin cargar → {con_politica}")
+    lectura = must("POST", f"/agents/{CTX['agent_n']}/test-permission", CTX["admin"], {"tool": "read", "input": {"path": "/workspace/a.txt"}})
+    if lectura.get("tool_loaded") is not True:
+        raise Fail(f"read debería estar cargada → {lectura}")
+    completo = must("POST", f"/agents/{CTX['agent_a']}/test-permission", CTX["admin"], {"tool": "bash", "input": {"command": "ls -la"}})
+    if completo.get("tool_loaded") is not True:
+        raise Fail(f"acceso completo debería tener terminal → {completo}")
+    return "avisa cuando la herramienta no está cargada; la política solo dice si permitiría"
+
+
+def n6_codigo():
+    must("PUT", f"/permission-policies/{CTX['policy_abierta']}", CTX["admin"], {"network_rules": {"deny_all": False, "deny_domains": [".example.com"]}})
+    pedido = (
+        "Usa execute_code para ejecutar exactamente este Python y pega después su salida literal, sin comentarios:\n"
+        "import urllib.request\n"
+        "for url in ('https://example.org/', 'https://example.com/'):\n"
+        "    try:\n"
+        "        print('SONDA', url, urllib.request.urlopen(url, timeout=25).status)\n"
+        "    except Exception as e:\n"
+        "        print('SONDA', url, 'ERROR', type(e).__name__, getattr(e, 'code', ''))"
+    )
+    t = wait_task(new_task(CTX["agent_n"], pedido, CTX["admin"], "red-codigo")["id"], CTX["admin"], 900)
+    texto = t.get("response") or ""
+    if t["status"] != "completed" or "SONDA https://example.org/ 200" not in texto or "SONDA https://example.com/ ERROR" not in texto:
+        raise Fail(f"status={t['status']} salida={texto[:300]!r}")
+    return "execute_code llega a lo permitido y no a lo denegado"
+
+
 def e1_chat_memory():
     created, CTX["chat_key"] = chat_key(f"bat chat {RUN}")
     CTX["chat_key_id"] = created["id"]
@@ -1180,6 +1320,15 @@ def main():
         ("D3", "mismo agente: tareas en serie", d3_serial),
         ("D4", "policy deny_all: LLM pasa, dominio no permitido bloqueado", d4_deny_all_egress),
         ("D4b", "agente con runtime Pi arranca y ejecuta una tarea", d4b_pi_runtime),
+    ]:
+        check(cid, name, fn)
+    for cid, name, fn in [
+        ("N1", "lista de la instalación: se ve, se edita y aplica en caliente", n1_egress_api),
+        ("N2", "red abierta por política: todo internet salvo lo denegado y lo local", n2_red_abierta),
+        ("N3", "red cerrada por política: solo lo permitido", n3_red_cerrada),
+        ("N4", "el agente muestra su red efectiva y de dónde viene", n4_efectiva),
+        ("N5", "Probar permiso avisa si la herramienta no está cargada", n5_probar_permiso),
+        ("N6", "execute_code obedece la misma política de red", n6_codigo),
     ]:
         check(cid, name, fn)
     for cid, name, fn in [

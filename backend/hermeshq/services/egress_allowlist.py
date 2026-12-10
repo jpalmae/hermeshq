@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from urllib.parse import urlsplit
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,3 +91,27 @@ async def push_allowlist_to_runner(client: object, db: AsyncSession, settings: S
         return 0
     await client.push_egress_allowlist(domains)
     return len(domains)
+
+
+_DOMINIO_DE_LISTA_RE = re.compile(r"^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+
+def normalizar_dominios_de_lista(dominios: object) -> list[str]:
+    """Normalize list entries the way the egress proxy reads them and reject what it would refuse to load."""
+    if not isinstance(dominios, list) or any(not isinstance(item, str) for item in dominios):
+        raise ValueError("debe ser una lista de dominios")
+    resultado: list[str] = []
+    for item in dominios:
+        dominio = item.strip().lower().rstrip(".")
+        if dominio.startswith("*."):
+            dominio = dominio[1:]
+        if not _DOMINIO_DE_LISTA_RE.fullmatch(dominio):
+            raise ValueError(
+                f"{item!r} no es un dominio válido (usa ejemplo.com o .ejemplo.com para incluir subdominios)"
+            )
+        if dominio not in resultado:
+            resultado.append(dominio)
+    for entry in resultado:
+        if not entry.startswith(".") and f".{entry}" in resultado:
+            raise ValueError(f"{entry} aparece con y sin punto inicial; deja solo una de las dos formas")
+    return resultado

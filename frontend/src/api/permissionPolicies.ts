@@ -20,6 +20,7 @@ export interface PermissionPolicy {
   };
   network_rules: {
     allow_domains?: string[];
+    deny_domains?: string[];
     deny_all?: boolean;
   };
   approval_rules: {
@@ -46,6 +47,16 @@ export interface PermissionTestResult {
   reason: string | null;
   policy_name: string | null;
   requires_approval: boolean;
+  tool_loaded?: boolean | null;
+}
+
+export type EffectiveNetworkMode = "open" | "closed" | "installation";
+
+export interface EffectivePermissions {
+  network: { mode: EffectiveNetworkMode; allow_domains: string[]; deny_domains: string[]; source: string };
+  toolsets: string[];
+  disabled_toolsets: string[];
+  full_access: boolean;
 }
 
 export function usePermissionPolicies() {
@@ -67,6 +78,7 @@ export function useCreatePermissionPolicy() {
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["permission-policies"] });
+      await qc.invalidateQueries({ queryKey: ["effective-permissions"] });
     },
   });
 }
@@ -80,6 +92,7 @@ export function useUpdatePermissionPolicy() {
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["permission-policies"] });
+      await qc.invalidateQueries({ queryKey: ["effective-permissions"] });
     },
   });
 }
@@ -92,6 +105,17 @@ export function useDeletePermissionPolicy() {
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["permission-policies"] });
+      await qc.invalidateQueries({ queryKey: ["effective-permissions"] });
+    },
+  });
+}
+
+export function useEffectivePermissions(agentId: string) {
+  return useQuery({
+    queryKey: ["effective-permissions", agentId],
+    queryFn: async () => {
+      const { data } = await apiClient.get<EffectivePermissions>(`/agents/${agentId}/effective-permissions`);
+      return data;
     },
   });
 }

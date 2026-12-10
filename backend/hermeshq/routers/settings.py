@@ -19,6 +19,8 @@ from hermeshq.models.user import User
 from hermeshq.schemas.settings import (
     AppSettingsRead,
     AppSettingsUpdate,
+    EgressExtrasUpdate,
+    EgressRead,
     GenerateOverrideRequest,
     GenerateOverrideResponse,
     PublicSettingsRead,
@@ -27,6 +29,12 @@ from hermeshq.schemas.settings import (
     SemaphoreUpdateResponse,
 )
 from hermeshq.services.audit import extract_ip, record_audit, redact_sensitive
+from hermeshq.services.egress_allowlist import (
+    effective_allowlist,
+    normalizar_dominios_de_lista,
+    parse_env_allowlist,
+    push_allowlist_to_runner,
+)
 from hermeshq.services.resource_monitor import resource_monitor
 from hermeshq.services.secret_vault import encrypt_value
 from hermeshq.versioning import get_app_version
@@ -529,3 +537,65 @@ services:
         applied=False,
         restart_required=True,
     )
+
+
+async def _egress_read(applied: bool, db: AsyncSession) -> EgressRead:
+    desde_entorno = parse_env_allowlist(settings)
+    extras = await effective_allowlist(db, settings)
+    return EgressRead(
+        from_environment=desde_entorno,
+        extras=[entry for entry in extras if entry not in desde_entorno],
+        effective=extras,
+        applied=applied,
+    )
+
+
+@router.get("/egress", response_model=EgressRead)
+async def read_egress(
+    admin_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+) -> EgressRead:
+    return await _egress_read(True, db)
+
+
+@router.put("/egress/extras", response_model=EgressRead)
+async def update_egress_extras(
+    request: Request,
+    payload: EgressExtrasUpdate,
+    admin_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+) -> EgressRead:
+    desde_entorno = parse_env_allowlist(settings)
+    try:
+        extras = [
+            entry
+            for entry in normalizar_dominios_de_lista([*desde_entorno, *payload.extras])
+            if entry not in desde_entorno
+        ]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    item = await _get_or_create_settings(db)
+    old_extras = list(item.egress_extra_allowlist or [])
+    item.egress_extra_allowlist = extras
+    await record_audit(
+        db,
+        action="settings.egress.update",
+        target_type="settings",
+        target_id="egress",
+        actor_id=admin_user.id,
+        actor_username=admin_user.username,
+        actor_role=admin_user.role,
+        ip_address=extract_ip(request),
+        old_value={"extras": old_extras},
+        new_value={"extras": extras},
+    )
+    await db.commit()
+    client = getattr(request.app.state, "runtime_runner_client", None)
+    applied = True
+    if client is not None:
+        try:
+            await push_allowlist_to_runner(client, db, settings)
+        except Exception:
+            logger.exception("Could not push the egress allowlist to the runtime runner")
+            applied = False
+    return await _egress_read(applied, db)

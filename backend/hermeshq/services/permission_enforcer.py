@@ -132,6 +132,7 @@ class PermissionEnforcer:
         approval: list[str] = []
         deny_all = False
         domain_lists: list[list[str]] = []
+        deny_domains: list[str] = []
         names: list[str] = []
 
         for p in policies:
@@ -148,6 +149,7 @@ class PermissionEnforcer:
             ar = p.approval_rules or {}
             approval = union(approval, self._patterns(ar.get("require_approval_for")))
             nr = p.network_rules or {}
+            deny_domains = union(deny_domains, self._patterns(nr.get("deny_domains")))
             if nr.get("deny_all"):
                 deny_all = True
                 domain_lists.append(self._patterns(nr.get("allow_domains")))
@@ -167,7 +169,7 @@ class PermissionEnforcer:
             tool_rules={"allow": tool_allow, "deny": tool_deny},
             path_rules={"allow_paths": path_allow, "deny_paths": path_deny},
             command_rules={"allow": cmd_allow, "deny": cmd_deny},
-            network_rules={"allow_domains": allow_domains, "deny_all": deny_all},
+            network_rules={"allow_domains": allow_domains, "deny_all": deny_all, "deny_domains": deny_domains},
             approval_rules={
                 "require_approval_for": approval,
                 "auto_approve_threshold": min(

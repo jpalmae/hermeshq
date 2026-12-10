@@ -9,6 +9,7 @@ import {
   type PermissionPolicyCreate,
 } from "../../api/permissionPolicies";
 import { v2toast, extractErrorMessage } from "../../v2/toast";
+import { DomainListEditor } from "../../v2/components/DomainListEditor";
 import { useI18n } from "../../lib/i18n";
 
 export function PermissionPoliciesTab() {
@@ -98,7 +99,7 @@ export function PermissionPoliciesTab() {
                   <span>{t("v2.toolsAllowed")}: {policy.tool_rules?.allow?.length ?? 0}</span>
                   <span>{t("v2.commandsDenied")}: {policy.command_rules?.deny?.length ?? 0}</span>
                   <span>{t("v2.pathsProtected")}: {policy.path_rules?.deny_paths?.length ?? 0}</span>
-                  {policy.network_rules?.deny_all ? <span style={{ color: "var(--v2-danger)" }}>{t("v2.networkBlocked")}</span> : null}
+                  <NetworkSummary policy={policy} />
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8 }}>
@@ -125,6 +126,24 @@ export function PermissionPoliciesTab() {
         ))}
       </div>
     </div>
+  );
+}
+
+function NetworkSummary({ policy }: { policy: PermissionPolicy }) {
+  const { t } = useI18n();
+  const reglas = policy.network_rules ?? {};
+  if (reglas.deny_all) {
+    return (
+      <span style={{ color: "var(--v2-danger)" }}>
+        {t("v2.networkClosed")}: {(reglas.allow_domains ?? []).length} {t("v2.allowedShort")}
+      </span>
+    );
+  }
+  const denegados = (reglas.deny_domains ?? []).length;
+  return (
+    <span style={{ color: "var(--v2-success)" }}>
+      {t("v2.networkOpen")}: {denegados > 0 ? `${denegados} ${t("v2.deniedShort")}` : t("v2.allInternet")}
+    </span>
   );
 }
 
@@ -158,13 +177,15 @@ function PolicyEditor({
     setAllowCommands((tpl.command_rules?.allow ?? []).join(", "));
     setDenyPaths((tpl.path_rules?.deny_paths ?? []).join(", "));
     setDenyAllNet(tpl.network_rules?.deny_all ?? false);
-    setAllowDomains((tpl.network_rules?.allow_domains ?? []).join(", "));
+    setAllowDomainList(tpl.network_rules?.allow_domains ?? []);
+    setDenyDomainList(tpl.network_rules?.deny_domains ?? []);
     if (!description) setDescription(tpl.description ?? "");
   }
   const [denyPaths, setDenyPaths] = useState((policy?.path_rules?.deny_paths ?? []).join(", "));
   const [requireApproval, setRequireApproval] = useState((policy?.approval_rules?.require_approval_for ?? []).join(", "));
   const [denyAllNet, setDenyAllNet] = useState(policy?.network_rules?.deny_all ?? false);
-  const [allowDomains, setAllowDomains] = useState((policy?.network_rules?.allow_domains ?? []).join(", "));
+  const [allowDomainList, setAllowDomainList] = useState(policy?.network_rules?.allow_domains ?? []);
+  const [denyDomainList, setDenyDomainList] = useState(policy?.network_rules?.deny_domains ?? []);
 
   function buildPayload(): PermissionPolicyCreate {
     return {
@@ -176,7 +197,11 @@ function PolicyEditor({
         allow: allowCommands.split(",").map((s) => s.trim()).filter(Boolean),
         deny: denyCommands.split(",").map((s) => s.trim()).filter(Boolean),
       },
-      network_rules: { allow_domains: allowDomains.split(",").map((s) => s.trim()).filter(Boolean), deny_all: denyAllNet },
+      network_rules: {
+        allow_domains: denyAllNet ? allowDomainList : [],
+        deny_domains: denyAllNet ? [] : denyDomainList,
+        deny_all: denyAllNet,
+      },
       approval_rules: { require_approval_for: requireApproval.split(",").map((s) => s.trim()).filter(Boolean), auto_approve_threshold: "medium" },
     };
   }
@@ -204,7 +229,7 @@ function PolicyEditor({
             ) : null}
             <div className="v2-field">
               <label className="v2-field-label">{t("v2.name")}</label>
-              <input className="v2-input" value={name} onChange={(e) => setName(e.target.value)} disabled={policy?.is_system} />
+              <input className="v2-input" value={name} onChange={(e) => setName(e.target.value)} disabled={policy?.is_system} aria-label={t("v2.name")} />
             </div>
             <div className="v2-field">
               <label className="v2-field-label">{t("v2.description")}</label>
@@ -220,20 +245,6 @@ function PolicyEditor({
               <label className="v2-field-label">{t("v2.allowedTools")} <span style={{ fontSize: 11, color: "var(--v2-text-muted)" }}>(comma-separated, * for all)</span></label>
               <input className="v2-input v2-mono" value={allowTools} onChange={(e) => setAllowTools(e.target.value)} placeholder="read, bash, edit, write, grep, find, ls" />
             </div>
-            <div className="v2-field">
-              <label className="v2-field-label">{t("v2.networkAccess")}</label>
-              <select className="v2-select" value={denyAllNet ? "blocked" : "open"} onChange={(e) => setDenyAllNet(e.target.value === "blocked")}>
-                <option value="open">{t("v2.networkOpen")}</option>
-                <option value="blocked">{t("v2.networkBlocked")}</option>
-              </select>
-            </div>
-            {denyAllNet ? (
-              <div className="v2-field">
-                <label className="v2-field-label">{t("v2.allowedDomains")} <span style={{ fontSize: 11, color: "var(--v2-text-muted)" }}>(comma-separated, * wildcard)</span></label>
-                <input className="v2-input v2-mono" value={allowDomains} onChange={(e) => setAllowDomains(e.target.value)} placeholder="*.openai.com, graph.microsoft.com" />
-                <span className="v2-field-hint">{t("v2.allowedDomainsHint")}</span>
-              </div>
-            ) : null}
           </div>
         </section>
 
@@ -258,6 +269,38 @@ function PolicyEditor({
               <label className="v2-field-label">{t("v2.protectedPaths")} <span style={{ fontSize: 11, color: "var(--v2-text-muted)" }}>(comma-separated glob patterns)</span></label>
               <textarea className="v2-textarea" rows={3} value={denyPaths} onChange={(e) => setDenyPaths(e.target.value)} placeholder="**/.env, **/node_modules/**, /etc/**" />
             </div>
+          </div>
+        </section>
+
+        <section className="v2-card" style={{ gridColumn: "1 / -1" }}>
+          <div className="v2-card-header"><h2 className="v2-card-title">{t("v2.network")}</h2></div>
+          <div className="v2-card-body" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className="v2-field" style={{ marginBottom: 0 }}>
+                <label className="v2-field-label">{t("v2.networkMode")}</label>
+                <select className="v2-select" value={denyAllNet ? "closed" : "open"} onChange={(e) => setDenyAllNet(e.target.value === "closed")}>
+                  <option value="open">{t("v2.networkOpen")}</option>
+                  <option value="closed">{t("v2.networkClosed")}</option>
+                </select>
+              </div>
+              <p className="v2-field-hint">{denyAllNet ? t("v2.networkClosedDesc") : t("v2.networkOpenDesc")}</p>
+              <p className="v2-field-hint">{t("v2.networkAlwaysClosed")}</p>
+            </div>
+            {denyAllNet ? (
+              <DomainListEditor
+                domains={allowDomainList}
+                onChange={setAllowDomainList}
+                label={t("v2.allowedDomains")}
+                hint={t("v2.domainHint")}
+              />
+            ) : (
+              <DomainListEditor
+                domains={denyDomainList}
+                onChange={setDenyDomainList}
+                label={t("v2.deniedDomains")}
+                hint={`${t("v2.deniedDomainsHint")} ${t("v2.domainHint")}`}
+              />
+            )}
           </div>
         </section>
 

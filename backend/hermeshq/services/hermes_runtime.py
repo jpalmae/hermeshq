@@ -11,6 +11,7 @@ from hermeshq.models.agent import Agent
 from hermeshq.models.task import Task
 from hermeshq.services.background_style import REGLA_FUENTES, REGLA_HERRAMIENTAS, REGLA_VERIFICACION
 from hermeshq.services.credentials import require_secret_value
+from hermeshq.services.egress_policy import asegurar_hosts_del_modelo, politica_de_red
 from hermeshq.services.execution_lease import (
     ExecutionLeaseError,
     ExecutionLeaseStore,
@@ -22,7 +23,7 @@ from hermeshq.services.execution_lease import (
 )
 from hermeshq.services.hermes_installation import HermesInstallationManager
 from hermeshq.services.managed_capabilities import list_managed_plugins
-from hermeshq.services.permission_enforcer import PermissionEnforcer, enforceable_egress_domains, llm_egress_hosts
+from hermeshq.services.permission_enforcer import PermissionEnforcer
 from hermeshq.services.provider_catalog import normalize_runtime_provider
 from hermeshq.services.runner_heartbeat import HeartbeatChannel
 from hermeshq.services.runtime_base import RuntimeBase, RuntimeExecutionError, RuntimeExecutionResult
@@ -1102,14 +1103,9 @@ class HermesRuntime(RuntimeBase):
         network_policy: dict | None = None
         if self.runtime_runner_client is not None:
             policy = await PermissionEnforcer(self.session_factory).get_policy(agent)
-            if policy is not None:
-                rules = policy.network_rules or {}
-                if rules.get("deny_all"):
-                    allow = enforceable_egress_domains(rules.get("allow_domains"))
-                    for host in llm_egress_hosts([effective_base_url, agent.fallback_base_url]):
-                        if host not in allow:
-                            allow.append(host)
-                    network_policy = {"deny_all": True, "allow_domains": allow}
+            network_policy = asegurar_hosts_del_modelo(
+                politica_de_red(agent.runtime_profile, policy), [effective_base_url, agent.fallback_base_url]
+            )
 
         reserva = rr.reserva_activa() if channel is not None else None
         clave_reserva = entorno_reserva = None

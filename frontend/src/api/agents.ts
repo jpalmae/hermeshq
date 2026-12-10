@@ -59,6 +59,7 @@ export function useBootstrapSystemOperator() {
     onSuccess: async (agent) => {
       await queryClient.invalidateQueries({ queryKey: ["agents"] });
       await queryClient.invalidateQueries({ queryKey: ["agents", agent.id] });
+      await queryClient.invalidateQueries({ queryKey: ["effective-permissions", agent.id] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
     onError: (error) => {

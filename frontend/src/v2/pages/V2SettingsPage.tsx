@@ -53,12 +53,13 @@ const ResourcesTab = lazy(() => import("../../components/settings/ResourcesTab")
 const M365Tab = lazy(() => import("../../components/settings/M365Tab"));
 const PublicChatKeysTab = lazy(() => import("../../components/settings/PublicChatKeysTab"));
 const PermissionPoliciesTab = lazy(() => import("../../components/settings/PermissionPoliciesTab").then((m) => ({ default: m.PermissionPoliciesTab })));
+const V2EgressTab = lazy(() => import("./V2EgressTab").then((m) => ({ default: m.V2EgressTab })));
 const CloudTab = lazy(() => import("../../components/settings/CloudTab").then((m) => ({ default: m.CloudTab })));
 
 type SettingsTab =
   | "general" | "runtime" | "providers" | "integrations" | "factory"
   | "externalAccess" | "hermesVersions" | "secrets" | "templates"
-  | "authentication" | "email" | "resources" | "m365" | "publicChatKeys" | "permissionPolicies" | "cloud";
+  | "authentication" | "email" | "resources" | "m365" | "publicChatKeys" | "permissionPolicies" | "egress" | "cloud";
 
 const TAB_GROUPS: Array<{ groupKey: string; tabs: Array<{ id: SettingsTab; labelKey: string }> }> = [
   {
@@ -78,6 +79,7 @@ const TAB_GROUPS: Array<{ groupKey: string; tabs: Array<{ id: SettingsTab; label
       { id: "factory", labelKey: "v2.factoryTab" },
       { id: "templates", labelKey: "v2.templatesTab" },
       { id: "permissionPolicies", labelKey: "v2.permissionPolicies" },
+      { id: "egress", labelKey: "v2.egressTab" },
       { id: "cloud", labelKey: "v2.cloudTab" },
     ],
   },
@@ -264,6 +266,7 @@ export function V2SettingsPage() {
               />
             )}
             {activeTab === "permissionPolicies" && <PermissionPoliciesTab />}
+            {activeTab === "egress" && <V2EgressTab />}
             {activeTab === "cloud" && <CloudTab />}
           </Suspense>
         </div>
