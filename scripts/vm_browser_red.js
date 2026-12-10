@@ -66,6 +66,11 @@ async function entrar(pagina) {
   await pagina.waitForURL((u) => u.pathname.startsWith("/v2"), { timeout: 20000 });
 }
 
+function texto(es, en) {
+  const escapar = (valor) => valor.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^(?:${escapar(es)}|${escapar(en)})$`);
+}
+
 async function visible(pagina, texto, milis = 30000) {
   const localizador = pagina.getByText(texto, { exact: false }).first();
   await localizador.waitFor({ timeout: milis });
@@ -74,15 +79,16 @@ async function visible(pagina, texto, milis = 30000) {
 
 async function permisosDe(pagina, agentId) {
   await pagina.goto(`${BASE}/v2/agents/${agentId}`, { waitUntil: "domcontentloaded" });
-  await pagina.getByRole("button", { name: "Permisos", exact: true }).first().click();
-  await visible(pagina, "Red de este agente");
+  await pagina.getByRole("button", { name: texto("Permisos", "Permissions") }).first().click();
+  await visible(pagina, texto("Red de este agente", "This agent's network"));
 }
 
 async function probar(pagina, herramienta, entrada) {
-  await pagina.locator("section.v2-card", { hasText: "Probar permiso" }).locator("select").selectOption(herramienta);
-  await pagina.locator("section.v2-card", { hasText: "Probar permiso" }).locator("input").first().fill(entrada);
-  await pagina.locator("section.v2-card", { hasText: "Probar permiso" }).getByRole("button", { name: "Probar", exact: true }).click();
-  await visible(pagina, "Permitido", 30000);
+  const tarjeta = pagina.locator("section.v2-card", { hasText: /Probar permiso|Test permission/ });
+  await tarjeta.locator("select").selectOption(herramienta);
+  await tarjeta.locator("input").first().fill(entrada);
+  await tarjeta.getByRole("button", { name: texto("Probar", "Test") }).click();
+  await visible(pagina, texto("Permitido", "Allowed"), 30000);
 }
 
 (async () => {
@@ -100,54 +106,54 @@ async function probar(pagina, herramienta, entrada) {
     paso("agentes de la batería", Boolean(idT && idN), `${AGENTE_T}=${Boolean(idT)} ${AGENTE_N}=${Boolean(idN)}`);
 
     await permisosDe(pagina, idT);
-    const lista = await visible(pagina, "Lista de la instalación");
-    const comoAbrir = await pagina.getByRole("link", { name: "Abrir o cerrar con una política" }).first().isVisible();
-    const aviso = await visible(pagina, "Simulación: no ejecuta nada");
+    const lista = await visible(pagina, texto("Lista de la instalación", "Installation list"));
+    const comoAbrir = await pagina.getByRole("link", { name: texto("Abrir o cerrar con una política", "Open or close with a policy") }).first().isVisible();
+    const aviso = await visible(pagina, /Simulación: no ejecuta nada|Simulation: nothing is executed/);
     await pagina.screenshot({ path: `${SHOTS}/01-permisos-agente-sin-politica.png`, fullPage: true });
     paso("un agente sin política ve que usa la lista de la instalación y cómo abrir la red", lista && comoAbrir && aviso, `lista de la instalación=${lista} cómo abrirla=${comoAbrir} aviso de simulación=${aviso}`);
 
     await probar(pagina, "terminal", "ls -la");
-    const cargada = await visible(pagina, "Este agente tiene cargada esa herramienta.");
+    const cargada = await visible(pagina, texto("Este agente tiene cargada esa herramienta.", "This agent has that tool loaded."));
     const sinAlerta = (await pagina.locator('[role="alert"]').count()) === 0;
     paso("Probar permiso confirma cuando el agente tiene la herramienta", cargada && sinAlerta, `confirmación=${cargada} sin alerta=${sinAlerta}`);
 
     await permisosDe(pagina, idN);
-    const porPolitica = await visible(pagina, "Red abierta");
+    const porPolitica = await visible(pagina, texto("Red abierta", "Open network"));
     const nombrePolitica = await visible(pagina, POLITICA);
     const denegado = await visible(pagina, ".example.com");
     await pagina.screenshot({ path: `${SHOTS}/02-permisos-agente-con-politica.png`, fullPage: true });
     paso("un agente con política abierta ve la política y sus dominios denegados", porPolitica && nombrePolitica && denegado, `red abierta=${porPolitica} política=${nombrePolitica} .example.com=${denegado}`);
 
     await probar(pagina, "terminal", "ls -la");
-    const alerta = pagina.locator('[role="alert"]').filter({ hasText: "no tiene cargada la herramienta" });
+    const alerta = pagina.locator('[role="alert"]').filter({ hasText: /no tiene cargada la herramienta|does not have the tool loaded/ });
     await alerta.waitFor({ timeout: 30000 });
     await pagina.screenshot({ path: `${SHOTS}/03-probar-permiso-sin-herramienta.png`, fullPage: true });
     paso("Probar permiso avisa de que la política lo permite pero la herramienta no está cargada", await alerta.isVisible(), (await alerta.innerText()).slice(0, 140));
 
     await pagina.goto(`${BASE}/v2/settings?tab=permissionPolicies`, { waitUntil: "domcontentloaded" });
-    await visible(pagina, "Red abierta: 1 denegados");
+    await visible(pagina, /Red abierta: 1 denegados|Open network: 1 denied/);
     const tarjeta = pagina.locator("section.v2-card", { hasText: POLITICA }).first();
-    await tarjeta.getByRole("button", { name: "Editar" }).click();
-    await visible(pagina, "Dominios denegados");
+    await tarjeta.getByRole("button", { name: texto("Editar", "Edit") }).click();
+    await visible(pagina, texto("Dominios denegados", "Denied domains"));
     const chipDenegado = await visible(pagina, ".example.com");
     await pagina.screenshot({ path: `${SHOTS}/04-editor-politica-abierta.png`, fullPage: true });
     paso("el editor de políticas muestra el modo abierto y su lista de denegados", chipDenegado, `modo abierto con .example.com=${chipDenegado}`);
 
     await pagina.getByRole("combobox").first().selectOption("closed");
-    await visible(pagina, "Dominios permitidos");
-    await pagina.getByLabel("Dominios permitidos").fill(".prueba.com");
-    await pagina.getByRole("button", { name: "Añadir" }).click();
+    await visible(pagina, texto("Dominios permitidos", "Allowed domains"));
+    await pagina.getByLabel(texto("Dominios permitidos", "Allowed domains")).fill(".prueba.com");
+    await pagina.getByRole("button", { name: texto("Añadir", "Add") }).click();
     const anadido = await visible(pagina, ".prueba.com");
     await pagina.screenshot({ path: `${SHOTS}/05-editor-politica-cerrada.png`, fullPage: true });
     paso("el editor pasa a modo cerrado y añade un dominio permitido", anadido, `.prueba.com en permitidos=${anadido}`);
-    await pagina.getByRole("button", { name: "Cancelar" }).click();
+    await pagina.getByRole("button", { name: texto("Cancelar", "Cancel") }).click();
 
     const antes = (await api("GET", "/settings/egress")).datos?.extras || [];
     await pagina.goto(`${BASE}/v2/settings?tab=egress`, { waitUntil: "domcontentloaded" });
-    const despliegue = await visible(pagina, "Del despliegue");
-    await pagina.getByLabel("Añadidos desde la interfaz").fill(".example.org");
-    await pagina.getByRole("button", { name: "Añadir" }).click();
-    await pagina.getByRole("button", { name: "Guardar lista" }).click();
+    const despliegue = await visible(pagina, texto("Del despliegue", "From the deployment"));
+    await pagina.getByLabel(texto("Añadidos desde la interfaz", "Added from the interface")).fill(".example.org");
+    await pagina.getByRole("button", { name: texto("Añadir", "Add") }).click();
+    await pagina.getByRole("button", { name: texto("Guardar lista", "Save list") }).click();
     let con = null;
     for (let i = 0; i < 20 && !con?.includes(".example.org"); i += 1) {
       await dormir(500);
@@ -156,8 +162,8 @@ async function probar(pagina, herramienta, entrada) {
     await pagina.screenshot({ path: `${SHOTS}/06-salida-de-red.png`, fullPage: true });
     paso("la lista de la instalación se edita desde Ajustes", despliegue && Boolean(con?.includes(".example.org")), `del despliegue=${despliegue} añadido=${JSON.stringify(con)}`);
 
-    await pagina.getByRole("button", { name: "Quitar .example.org" }).click();
-    await pagina.getByRole("button", { name: "Guardar lista" }).click();
+    await pagina.getByRole("button", { name: texto("Quitar .example.org", "Remove .example.org") }).click();
+    await pagina.getByRole("button", { name: texto("Guardar lista", "Save list") }).click();
     let sin = con;
     for (let i = 0; i < 20 && JSON.stringify(sin) !== JSON.stringify(antes); i += 1) {
       await dormir(500);
