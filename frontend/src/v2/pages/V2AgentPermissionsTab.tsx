@@ -225,10 +225,6 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
   };
   const [titulo, descripcion, color] = red ? descripciones[red.mode] : descripciones.installation;
   const politica = red?.source.startsWith("policy:") ? red.source.slice("policy:".length) : null;
-  const editar =
-    red?.mode === "installation"
-      ? { to: "/v2/settings?tab=egress", texto: "v2.editInstallationList" }
-      : { to: "/v2/settings?tab=permissionPolicies", texto: politica ? "v2.editPolicy" : "v2.limitWithPolicy" };
   const dominios = red?.mode === "closed" ? red.allow_domains : red?.mode === "open" ? red.deny_domains : [];
 
   return (
@@ -236,9 +232,16 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
       <div className="v2-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <h2 className="v2-card-title">{t("v2.effectiveNetwork")}</h2>
         {isAdmin ? (
-          <Link to={editar.to} className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
-            {t(editar.texto)}
-          </Link>
+          <div style={{ display: "flex", gap: 8 }}>
+            {red?.mode === "installation" ? (
+              <Link to="/v2/settings?tab=egress" className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
+                {t("v2.editInstallationList")}
+              </Link>
+            ) : null}
+            <Link to="/v2/settings?tab=permissionPolicies" className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
+              {politica ? t("v2.editPolicy") : t("v2.limitWithPolicy")}
+            </Link>
+          </div>
         ) : null}
       </div>
       <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -247,7 +250,7 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
             <div style={{ fontSize: 15, fontWeight: 620, color }}>{t(titulo)}</div>
             <p style={{ fontSize: 12.5, color: "var(--v2-text-secondary)" }}>{t(descripcion)}</p>
             <p className="v2-field-hint">
-              {t("v2.networkSource")}: {politica ?? (red.mode === "installation" ? t("v2.networkSourceInstallation") : t("v2.networkSourceProfile"))}
+              {t("v2.networkSource")}: {politica ?? t("v2.networkSourceInstallation")}
             </p>
             {dominios.length > 0 ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

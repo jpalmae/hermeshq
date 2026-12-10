@@ -34,12 +34,13 @@ describe("V2AgentPermissionsTab: red efectiva", () => {
     probar.mockReset();
   });
 
-  it("sin política muestra la red abierta del perfil y su origen", () => {
-    red = { mode: "open", allow_domains: [], deny_domains: [], source: "profile" };
+  it("sin política muestra que usa la lista de la instalación y cómo abrirla", () => {
+    red = { mode: "installation", allow_domains: [], deny_domains: [], source: "installation" };
     pintar();
-    expect(screen.getByText("Red abierta")).toBeTruthy();
-    expect(screen.getByText(/Predeterminado del perfil/)).toBeTruthy();
-    expect(screen.getByText("No hay dominios denegados.")).toBeTruthy();
+    expect(screen.getByText("Lista de la instalación")).toBeTruthy();
+    expect(screen.getByText(/Origen: Lista de la instalación/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Abrir o cerrar con una política" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ver la lista de la instalación" })).toBeTruthy();
   });
 
   it("con política cerrada muestra sus dominios y el nombre de la política", () => {
@@ -51,7 +52,7 @@ describe("V2AgentPermissionsTab: red efectiva", () => {
   });
 
   it("Probar permiso aclara que es una simulación y avisa si la herramienta no está cargada", async () => {
-    red = { mode: "open", allow_domains: [], deny_domains: [], source: "profile" };
+    red = { mode: "open", allow_domains: [], deny_domains: [], source: "policy:Role: Abierto" };
     probar.mockResolvedValue({ allowed: true, reason: null, policy_name: null, requires_approval: false, tool_loaded: false });
     pintar();
     expect(screen.getByText(/Simulación: no ejecuta nada/)).toBeTruthy();

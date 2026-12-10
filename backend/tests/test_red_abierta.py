@@ -44,37 +44,29 @@ class Agente:
 
 
 class TestPoliticaDeRed:
-    @pytest.mark.parametrize(
-        ("perfil", "esperado"),
-        [
-            ("standard", None),
-            ("cloud-tenant", None),
-            (None, None),
-            ("technical", {"deny_all": False, "deny_domains": []}),
-        ],
-    )
-    def test_sin_politica_el_perfil_decide(self, perfil, esperado) -> None:
-        assert politica_de_red(perfil, None) == esperado
+    @pytest.mark.parametrize("perfil", ["standard", "technical", "security", "cloud-tenant", None])
+    def test_sin_politica_todo_perfil_queda_en_la_lista_de_la_instalacion(self, perfil) -> None:
+        assert politica_de_red(None) is None
 
     def test_politica_abierta_devuelve_sus_dominios_denegados(self) -> None:
-        assert politica_de_red("standard", politica(deny_all=False, deny_domains=[".example.com", "otro.com"])) == {
+        assert politica_de_red(politica(deny_all=False, deny_domains=[".example.com", "otro.com"])) == {
             "deny_all": False,
             "deny_domains": [".example.com", "otro.com"],
         }
 
     def test_politica_cerrada_devuelve_sus_dominios_permitidos(self) -> None:
-        assert politica_de_red("technical", politica(deny_all=True, allow_domains=["*.openai.com"])) == {
+        assert politica_de_red(politica(deny_all=True, allow_domains=["*.openai.com"])) == {
             "deny_all": True,
             "allow_domains": [".openai.com"],
         }
 
     def test_el_propio_modelo_siempre_es_alcanzable(self) -> None:
         cerrada = asegurar_hosts_del_modelo(
-            politica_de_red("standard", politica(deny_all=True, allow_domains=[".example.com"])), [PUGET]
+            politica_de_red(politica(deny_all=True, allow_domains=[".example.com"])), [PUGET]
         )
         assert cerrada is not None and "puget.sixmanager.io" in cerrada["allow_domains"]
         abierta = asegurar_hosts_del_modelo(
-            politica_de_red("standard", politica(deny_all=False, deny_domains=["puget.sixmanager.io", ".otro.com"])),
+            politica_de_red(politica(deny_all=False, deny_domains=["puget.sixmanager.io", ".otro.com"])),
             [PUGET],
         )
         assert abierta is not None and abierta["deny_domains"] == [".otro.com"]
@@ -180,18 +172,26 @@ class TestLoQueVeElAgente:
 
     def test_el_resultado_efectivo_explica_la_red_y_su_origen(self) -> None:
         agente = Agente(habilitados=["safe"])
-        assert permisos_efectivos(agente, None)["network"] == {
-            "mode": "open",
+        sin_politica = permisos_efectivos(agente, None)["network"]
+        assert sin_politica == {
+            "mode": "installation",
             "allow_domains": [],
             "deny_domains": [],
-            "source": "profile",
+            "source": "installation",
         }
-        assert permisos_efectivos(Agente(perfil="standard"), None)["network"]["mode"] == "installation"
+        assert permisos_efectivos(Agente(perfil="technical"), None)["network"]["mode"] == "installation"
         cerrada = permisos_efectivos(agente, politica(deny_all=True, allow_domains=[".a.com"]))
         assert cerrada["network"] == {
             "mode": "closed",
             "allow_domains": [".a.com"],
             "deny_domains": [],
+            "source": "policy:P",
+        }
+        abierta = permisos_efectivos(agente, politica(deny_all=False, deny_domains=[".b.com"]))
+        assert abierta["network"] == {
+            "mode": "open",
+            "allow_domains": [],
+            "deny_domains": [".b.com"],
             "source": "policy:P",
         }
         assert cerrada["full_access"] is False and permisos_efectivos(Agente(), None)["full_access"] is True

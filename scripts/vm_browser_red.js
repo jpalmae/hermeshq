@@ -100,11 +100,11 @@ async function probar(pagina, herramienta, entrada) {
     paso("agentes de la batería", Boolean(idT && idN), `${AGENTE_T}=${Boolean(idT)} ${AGENTE_N}=${Boolean(idN)}`);
 
     await permisosDe(pagina, idT);
-    const abierta = await visible(pagina, "Red abierta");
-    const origen = await visible(pagina, "Predeterminado del perfil");
+    const lista = await visible(pagina, "Lista de la instalación");
+    const comoAbrir = await pagina.getByRole("link", { name: "Abrir o cerrar con una política" }).first().isVisible();
     const aviso = await visible(pagina, "Simulación: no ejecuta nada");
-    await pagina.screenshot({ path: `${SHOTS}/01-permisos-agente-tecnico.png`, fullPage: true });
-    paso("un agente técnico sin política ve su red abierta y de dónde viene", abierta && origen && aviso, `red abierta=${abierta} origen=${origen} aviso de simulación=${aviso}`);
+    await pagina.screenshot({ path: `${SHOTS}/01-permisos-agente-sin-politica.png`, fullPage: true });
+    paso("un agente sin política ve que usa la lista de la instalación y cómo abrir la red", lista && comoAbrir && aviso, `lista de la instalación=${lista} cómo abrirla=${comoAbrir} aviso de simulación=${aviso}`);
 
     await probar(pagina, "terminal", "ls -la");
     const cargada = await visible(pagina, "Este agente tiene cargada esa herramienta.");

@@ -62,11 +62,6 @@ def teams_for_mail_agents(integration_configs, enabled_toolsets, disabled_toolse
 BUILTIN_RUNTIME_PROFILES: list[dict] = [
     {
         "slug": "standard",
-        "network": "installation",
-        "network_summary": (
-            "Installation allowlist: the agent only reaches the domains the installation allows, "
-            "unless an assigned policy narrows or opens it."
-        ),
         "name": "Standard",
         "description": (
             "General-purpose shared backend profile for administrative, coordination, and integration-focused agents."
@@ -92,11 +87,6 @@ BUILTIN_RUNTIME_PROFILES: list[dict] = [
     },
     {
         "slug": "technical",
-        "network": "open",
-        "network_summary": (
-            "Open network: the agent reaches the whole internet except what an assigned policy denies. "
-            "Local networks and the platform's own services stay closed."
-        ),
         "name": "Technical",
         "description": (
             "Shared backend profile intended for infrastructure, systems, networking, and "
@@ -123,11 +113,6 @@ BUILTIN_RUNTIME_PROFILES: list[dict] = [
     },
     {
         "slug": "cloud-tenant",
-        "network": "installation",
-        "network_summary": (
-            "Installation allowlist: the agent only reaches the domains the installation allows, "
-            "unless an assigned policy narrows or opens it."
-        ),
         "name": "Cloud Tenant",
         "description": (
             "Minimal profile for customer agents that manage their own cloud tenant. "
@@ -163,11 +148,6 @@ BUILTIN_RUNTIME_PROFILES: list[dict] = [
     },
     {
         "slug": "security",
-        "network": "open",
-        "network_summary": (
-            "Open network: the agent reaches the whole internet except what an assigned policy denies. "
-            "Local networks and the platform's own services stay closed."
-        ),
         "name": "Security",
         "description": (
             "Shared backend profile intended for audit, security review, and defensive analysis "
@@ -251,7 +231,3 @@ def toolsets_heredados(
 
 def terminal_allowed_for_profile(profile_slug: str | None) -> bool:
     return normalize_runtime_profile_slug(profile_slug) != "standard"
-
-
-def red_abierta_por_perfil(profile_slug: str | None) -> bool:
-    return get_runtime_profile(profile_slug)["network"] == "open"

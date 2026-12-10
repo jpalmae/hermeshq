@@ -27,8 +27,8 @@ Reglas de red de una política (`network_rules`):
   agente siempre llega a su propio proveedor de modelo.
 - Con varias políticas encadenadas: manda cerrar; `allow_domains` se intersecta y `deny_domains` se
   une.
-- Sin política asignada decide el perfil de ejecución: `technical` y `security` tienen red abierta;
-  `standard` y `cloud-tenant` usan la lista de la instalación.
+- Sin política asignada, la red es la lista de la instalación en todos los perfiles: solo se abre
+  cuando una política lo indica.
 
 ## Cómo se aplica
 - Un único sitio decide la red de una ejecución: `services/egress_policy.py`

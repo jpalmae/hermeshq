@@ -98,7 +98,7 @@ class PiRuntime(RuntimeBase):
         assert self.runtime_runner_client is not None
         policy = await PermissionEnforcer(self.session_factory).get_policy(agent)
         network_policy = asegurar_hosts_del_modelo(
-            politica_de_red(agent.runtime_profile, policy),
+            politica_de_red(policy),
             [agent.base_url, getattr(agent, "fallback_base_url", None)],
         )
         input_data = "\n".join(

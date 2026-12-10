@@ -1124,7 +1124,7 @@ class HermesRuntime(RuntimeBase):
         if self.runtime_runner_client is not None:
             policy = await PermissionEnforcer(self.session_factory).get_policy(agent)
             network_policy = asegurar_hosts_del_modelo(
-                politica_de_red(agent.runtime_profile, policy), [effective_base_url, agent.fallback_base_url]
+                politica_de_red(policy), [effective_base_url, agent.fallback_base_url]
             )
 
         reserva = rr.reserva_activa() if channel is not None else None

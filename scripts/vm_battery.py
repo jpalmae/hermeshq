@@ -649,16 +649,16 @@ def n4_efectiva():
     cerrada = _red_de(CTX["agent_b"])
     estandar = make_agent(f"Bat S {RUN}", profile="standard")
     lista = _red_de(estandar["id"])
-    if tecnico["mode"] != "open" or tecnico["source"] != "profile":
-        raise Fail(f"perfil technical sin política → {tecnico}")
+    if tecnico["mode"] != "installation" or tecnico["source"] != "installation":
+        raise Fail(f"sin política, perfil technical → {tecnico}")
+    if lista["mode"] != "installation":
+        raise Fail(f"sin política, perfil standard → {lista}")
     if cerrada["mode"] != "closed" or not cerrada["source"].startswith("policy:") or PUGET_HOST not in cerrada["allow_domains"]:
         raise Fail(f"política cerrada → {cerrada}")
-    if lista["mode"] != "installation":
-        raise Fail(f"perfil standard sin política → {lista}")
     actual = _red_de(CTX["agent_n"])
     if actual["mode"] != "closed" or actual["allow_domains"] != [".example.org", PUGET_HOST]:
         raise Fail(f"tras cerrar la política → {actual}")
-    return "technical=abierta por perfil; standard=lista de la instalación; políticas=cerrada con su lista"
+    return "sin política=lista de la instalación en cualquier perfil; con política=cerrada con su lista y su modelo"
 
 
 def n5_probar_permiso():
