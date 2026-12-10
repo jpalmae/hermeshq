@@ -107,6 +107,8 @@ class PermissionPolicyUpdate(BaseModel):
     @classmethod
     def validate_network_rules(cls, value: dict | None) -> dict | None:
         rules = _validate_rule_object(value, ("allow_domains", "deny_domains"), ("deny_all",))
+        if rules is None:
+            return None
         for field in ("allow_domains", "deny_domains"):
             if rules.get(field) is not None:
                 rules[field] = _validate_domains(rules[field])
