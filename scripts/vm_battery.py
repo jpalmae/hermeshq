@@ -559,6 +559,16 @@ def _tarea_larga(agent_id, titulo):
     return new_task(agent_id, ENSAYO, CTX["admin"], titulo)["id"]
 
 
+def _sin_ejecuciones(timeout=900):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        vivos = [n for n in docker("ps", "--format", "{{.Names}}").split() if n.startswith(("hq-run-", "hq-egress-"))]
+        if not vivos:
+            return
+        time.sleep(5)
+    raise Fail(f"siguen vivas ejecuciones anteriores tras {timeout}s: {vivos[:3]}")
+
+
 def _red_de(agent_id):
     return must("GET", f"/agents/{agent_id}/effective-permissions", CTX["admin"])["network"]
 
@@ -598,6 +608,7 @@ def n2_red_abierta():
     CTX["policy_abierta"] = pol["id"]
     agente = make_agent(f"Bat N {RUN}", profile="standard", policy_id=pol["id"])
     CTX["agent_n"] = agente["id"]
+    _sin_ejecuciones()
     tid = _tarea_larga(agente["id"], "red-abierta-largo")
     run = find_container("hq-run-")
     egress = find_container("hq-egress-")
@@ -616,6 +627,7 @@ def n2_red_abierta():
 
 def n3_red_cerrada():
     must("PUT", f"/permission-policies/{CTX['policy_abierta']}", CTX["admin"], {"network_rules": {"deny_all": True, "allow_domains": [".example.org"]}})
+    _sin_ejecuciones()
     tid = _tarea_larga(CTX["agent_n"], "red-cerrada-largo")
     run = find_container("hq-run-")
     egress = find_container("hq-egress-")
