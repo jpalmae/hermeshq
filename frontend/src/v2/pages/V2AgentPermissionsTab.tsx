@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { usePermissionPolicies, useTestPermission } from "../../api/permissionPolicies";
+import {
+  usePermissionPolicies,
+  useEffectivePermissions,
+  useTestPermission,
+  type EffectiveNetworkMode,
+} from "../../api/permissionPolicies";
 import { useUpdateAgent } from "../../api/agents";
 import type { Agent } from "../../types/api";
 import { v2toast, extractErrorMessage } from "../toast";
@@ -14,7 +19,13 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
   const updateAgent = useUpdateAgent();
   const [testTool, setTestTool] = useState("bash");
   const [testInput, setTestInput] = useState("ls -la");
-  const [testResult, setTestResult] = useState<{ allowed: boolean; reason: string | null; policy_name: string | null; requires_approval: boolean } | null>(null);
+  const [testResult, setTestResult] = useState<{
+    allowed: boolean;
+    reason: string | null;
+    policy_name: string | null;
+    requires_approval: boolean;
+    tool_loaded?: boolean | null;
+  } | null>(null);
 
   const primaryId = agent.permission_policy_id ?? "";
   const chainedIds = ((agent as unknown as { permission_policy_ids?: string[] }).permission_policy_ids ?? []);
@@ -61,7 +72,8 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
-      {/* Current policies (chained) */}
+      <NetworkCard agent={agent} isAdmin={isAdmin} />
+
       <section className="v2-card">
         <div className="v2-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2 className="v2-card-title">{t("v2.assignedPolicy")}</h2>
@@ -148,6 +160,9 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
         <div className="v2-card-header">
           <h2 className="v2-card-title">{t("v2.testPermission")}</h2>
         </div>
+        <div className="v2-card-body" style={{ paddingBottom: 0 }}>
+          <p className="v2-field-hint">{t("v2.testPermissionSimulated")}</p>
+        </div>
         <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="v2-field">
             <label className="v2-field-label">{t("v2.tool")}</label>
@@ -182,10 +197,82 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
               {testResult.policy_name ? (
                 <div style={{ fontSize: 11, color: "var(--v2-text-muted)", marginTop: 4 }}>{t("v2.policy")}: {testResult.policy_name}</div>
               ) : null}
+              {testResult.tool_loaded === false ? (
+                <div role="alert" style={{ fontSize: 12.5, color: "var(--v2-warning)", marginTop: 6 }}>
+                  {t("v2.toolNotLoaded")} «{testTool}».
+                </div>
+              ) : null}
+              {testResult.tool_loaded === true ? (
+                <div style={{ fontSize: 12, color: "var(--v2-text-secondary)", marginTop: 6 }}>{t("v2.toolLoadedYes")}</div>
+              ) : null}
             </div>
           ) : null}
         </div>
       </section>
     </div>
+  );
+}
+
+function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
+  const { t } = useI18n();
+  const efectivos = useEffectivePermissions(agent.id);
+  const red = efectivos.data?.network;
+
+  const descripciones: Record<EffectiveNetworkMode, [string, string, string]> = {
+    open: ["v2.networkOpen", "v2.networkOpenDesc", "var(--v2-success)"],
+    closed: ["v2.networkClosed", "v2.networkClosedDesc", "var(--v2-danger)"],
+    installation: ["v2.networkSourceInstallation", "v2.networkInstallationDesc", "var(--v2-text-secondary)"],
+  };
+  const [titulo, descripcion, color] = red ? descripciones[red.mode] : descripciones.installation;
+  const politica = red?.source.startsWith("policy:") ? red.source.slice("policy:".length) : null;
+  const dominios = red?.mode === "closed" ? red.allow_domains : red?.mode === "open" ? red.deny_domains : [];
+
+  return (
+    <section className="v2-card" style={{ gridColumn: "1 / -1" }}>
+      <div className="v2-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h2 className="v2-card-title">{t("v2.effectiveNetwork")}</h2>
+        {isAdmin ? (
+          <div style={{ display: "flex", gap: 8 }}>
+            {red?.mode === "installation" ? (
+              <Link to="/v2/settings?tab=egress" className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
+                {t("v2.editInstallationList")}
+              </Link>
+            ) : null}
+            <Link to="/v2/settings?tab=permissionPolicies" className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
+              {politica ? t("v2.editPolicy") : t("v2.limitWithPolicy")}
+            </Link>
+          </div>
+        ) : null}
+      </div>
+      <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {red ? (
+          <>
+            <div style={{ fontSize: 15, fontWeight: 620, color }}>{t(titulo)}</div>
+            <p style={{ fontSize: 12.5, color: "var(--v2-text-secondary)" }}>{t(descripcion)}</p>
+            <p className="v2-field-hint">
+              {t("v2.networkSource")}: {politica ?? t("v2.networkSourceInstallation")}
+            </p>
+            {dominios.length > 0 ? (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {dominios.map((dominio) => (
+                  <span
+                    key={dominio}
+                    className="v2-badge v2-mono"
+                    style={{ background: "var(--v2-bg-sunken)", color: "var(--v2-text-secondary)", fontSize: 12, padding: "3px 8px", borderRadius: 6 }}
+                  >
+                    {dominio}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {red.mode === "open" && dominios.length === 0 ? (
+              <p className="v2-field-hint">{t("v2.noDeniedDomains")}</p>
+            ) : null}
+          </>
+        ) : (
+          <div className="v2-skeleton" style={{ height: 72 }} />
+        )}
+      </div>
+    </section>
   );
 }

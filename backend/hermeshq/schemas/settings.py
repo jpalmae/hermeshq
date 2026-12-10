@@ -102,3 +102,14 @@ class GenerateOverrideResponse(BaseModel):
     semaphore: int
     applied: bool = False
     restart_required: bool = True
+
+
+class EgressRead(BaseModel):
+    from_environment: list[str]
+    extras: list[str]
+    effective: list[str]
+    applied: bool = True
+
+
+class EgressExtrasUpdate(BaseModel):
+    extras: list[str]

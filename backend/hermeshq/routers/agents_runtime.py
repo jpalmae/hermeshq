@@ -17,8 +17,13 @@ from hermeshq.models.node import Node
 from hermeshq.models.user import User
 from hermeshq.routers.agents_shared import _serialize_agent
 from hermeshq.schemas.agent import AgentModeUpdate, AgentRead
-from hermeshq.schemas.permission_policy import PermissionTestRequest, PermissionTestResult
+from hermeshq.schemas.permission_policy import (
+    EffectivePermissionsRead,
+    PermissionTestRequest,
+    PermissionTestResult,
+)
 from hermeshq.services.audit import extract_ip, record_audit
+from hermeshq.services.egress_policy import herramienta_cargada, permisos_efectivos
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -177,8 +182,9 @@ async def test_permission(
 ) -> PermissionTestResult:
     """Dry-run: check if a tool/command would be allowed by the agent's permission policy."""
     agent = await ensure_agent_access(db, current_user, agent_id)
+    cargada = herramienta_cargada(agent, payload.tool)
     if not agent.permission_policy_id:
-        return PermissionTestResult(allowed=True)
+        return PermissionTestResult(allowed=True, tool_loaded=cargada)
 
     decision = await request.app.state.permission_enforcer.evaluate(agent, payload.tool, payload.input)
     return PermissionTestResult(
@@ -186,4 +192,17 @@ async def test_permission(
         reason=decision.reason,
         policy_name=decision.policy_name,
         requires_approval=decision.requires_approval,
+        tool_loaded=cargada,
     )
+
+
+@router.get("/{agent_id}/effective-permissions", response_model=EffectivePermissionsRead)
+async def get_effective_permissions(
+    agent_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> EffectivePermissionsRead:
+    agent = await ensure_agent_access(db, current_user, agent_id)
+    policy = await request.app.state.permission_enforcer.get_policy(agent)
+    return EffectivePermissionsRead(**permisos_efectivos(agent, policy))

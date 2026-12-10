@@ -218,20 +218,16 @@ class _StreamBuffer:
                 ]
                 if max_index is not None:
                     task_row.iterations = max(task_row.iterations, max_index)
+                details: dict[str, object] = {"engine": "hermes-agent", "batch_size": len(snapshots)}
+                if max_index is not None:
+                    details = {"step": max_index}
                 await self._log_func(
                     session,
                     "agent.output",
                     agent=agent_row,
                     task=task_row,
                     message=combined_content[:240],
-                    details=(
-                        {"step": max_index}
-                        if max_index is not None
-                        else {
-                            "engine": "hermes-agent",
-                            "batch_size": len(snapshots),
-                        }
-                    ),
+                    details=details,
                 )
                 agent_row.last_activity = utcnow()
                 await session.commit()

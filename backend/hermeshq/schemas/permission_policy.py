@@ -1,6 +1,27 @@
+import re
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
+
+_DOMINIO_RE = re.compile(r"^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
+
+
+def _validate_domains(value: list) -> list:
+    if not isinstance(value, list):
+        raise ValueError("must be a list of domains")
+    normalized: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise ValueError("must be a list of domains")
+        domain = item.strip().lower().rstrip(".")
+        if domain.startswith("*."):
+            domain = domain[1:]
+        if not _DOMINIO_RE.fullmatch(domain):
+            raise ValueError(f"{item!r} is not a domain (use example.com or .example.com for subdomains)")
+        if domain not in normalized:
+            normalized.append(domain)
+    return normalized
 
 
 def _validate_rule_object(
@@ -47,7 +68,11 @@ class PermissionPolicyBase(BaseModel):
     @field_validator("network_rules")
     @classmethod
     def validate_network_rules(cls, value: dict) -> dict:
-        return _validate_rule_object(value, ("allow_domains",), ("deny_all",)) or {}
+        rules = _validate_rule_object(value, ("allow_domains", "deny_domains"), ("deny_all",)) or {}
+        for field in ("allow_domains", "deny_domains"):
+            if rules.get(field) is not None:
+                rules[field] = _validate_domains(rules[field])
+        return rules
 
     @field_validator("approval_rules")
     @classmethod
@@ -81,7 +106,13 @@ class PermissionPolicyUpdate(BaseModel):
     @field_validator("network_rules")
     @classmethod
     def validate_network_rules(cls, value: dict | None) -> dict | None:
-        return _validate_rule_object(value, ("allow_domains",), ("deny_all",))
+        rules = _validate_rule_object(value, ("allow_domains", "deny_domains"), ("deny_all",))
+        if rules is None:
+            return None
+        for field in ("allow_domains", "deny_domains"):
+            if rules.get(field) is not None:
+                rules[field] = _validate_domains(rules[field])
+        return rules
 
     @field_validator("approval_rules")
     @classmethod
@@ -108,3 +139,18 @@ class PermissionTestResult(BaseModel):
     reason: str | None = None
     policy_name: str | None = None
     requires_approval: bool = False
+    tool_loaded: bool | None = None
+
+
+class EffectiveNetworkRead(BaseModel):
+    mode: Literal["open", "closed", "installation"]
+    allow_domains: list[str] = Field(default_factory=list)
+    deny_domains: list[str] = Field(default_factory=list)
+    source: str
+
+
+class EffectivePermissionsRead(BaseModel):
+    network: EffectiveNetworkRead
+    toolsets: list[str] = Field(default_factory=list)
+    disabled_toolsets: list[str] = Field(default_factory=list)
+    full_access: bool = False

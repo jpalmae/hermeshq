@@ -55,6 +55,7 @@ NO_COMPARTIDA_MARCA = ".hermeshq-ya-no-compartida"
 TODOS = "todos"
 IGNORADOS_EN_HASH = (ALCANCE_ARCHIVO, PLANTILLA_MARCA, NO_COMPARTIDA_MARCA, "__pycache__")
 HASH_VERSION = "v2:"
+_PROXY_PASSTHROUGH = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 
 
 def _archivos_de(carpeta: Path, ignorados) -> list[Path]:
@@ -842,6 +843,13 @@ class HermesInstallationManager:
                 plugins_to_enable.append("hermeshq_guard")
             if plugins_to_enable:
                 config["plugins"] = {"enabled": plugins_to_enable}
+        terminal = config.setdefault("terminal", {})
+        if isinstance(terminal, dict):
+            passthrough = terminal.setdefault("env_passthrough", [])
+            if isinstance(passthrough, list):
+                for name in _PROXY_PASSTHROUGH:
+                    if name not in passthrough:
+                        passthrough.append(name)
         config_path = hermes_home / "config.yaml"
         config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
         # config.yaml may contain API keys — protect with owner-only permissions
