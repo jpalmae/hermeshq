@@ -466,6 +466,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/effective-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Effective Permissions */
+        get: operations["get_effective_permissions_api_agents__agent_id__effective_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/integrations/{integration_slug}/actions/{action_slug}": {
         parameters: {
             query?: never;
@@ -2949,6 +2966,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/egress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Egress */
+        get: operations["read_egress_api_settings_egress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/egress/extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Egress Extras */
+        put: operations["update_egress_extras_api_settings_egress_extras_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/public": {
         parameters: {
             query?: never;
@@ -4856,10 +4907,7 @@ export interface components {
         };
         /** Body_restore_instance_backup_api_backup_restore_post */
         Body_restore_instance_backup_api_backup_restore_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /**
              * Mode
@@ -4871,82 +4919,52 @@ export interface components {
         };
         /** Body_speech_to_text_api_voice_stt_post */
         Body_speech_to_text_api_voice_stt_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_agent_avatar_api_agents__agent_id__avatar_post */
         Body_upload_agent_avatar_api_agents__agent_id__avatar_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_attachment_api_agents__agent_id__attachments_post */
         Body_upload_attachment_api_agents__agent_id__attachments_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_favicon_api_settings_branding_favicon_post */
         Body_upload_favicon_api_settings_branding_favicon_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_integration_package_api_integration_packages_upload_post */
         Body_upload_integration_package_api_integration_packages_upload_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_logo_api_settings_branding_logo_post */
         Body_upload_logo_api_settings_branding_logo_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_my_avatar_api_auth_me_avatar_post */
         Body_upload_my_avatar_api_auth_me_avatar_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_tui_skin_api_settings_tui_skin_post */
         Body_upload_tui_skin_api_settings_tui_skin_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_user_avatar_api_users__user_id__avatar_post */
         Body_upload_user_avatar_api_users__user_id__avatar_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_validate_instance_backup_api_backup_validate_post */
         Body_validate_instance_backup_api_backup_validate_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /** Passphrase */
             passphrase?: string | null;
@@ -5565,6 +5583,52 @@ export interface components {
             token_version: number;
             /** User Id */
             user_id: string;
+        };
+        /** EffectiveNetworkRead */
+        EffectiveNetworkRead: {
+            /** Allow Domains */
+            allow_domains?: string[];
+            /** Deny Domains */
+            deny_domains?: string[];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "open" | "closed" | "installation";
+            /** Source */
+            source: string;
+        };
+        /** EffectivePermissionsRead */
+        EffectivePermissionsRead: {
+            /** Disabled Toolsets */
+            disabled_toolsets?: string[];
+            /**
+             * Full Access
+             * @default false
+             */
+            full_access: boolean;
+            network: components["schemas"]["EffectiveNetworkRead"];
+            /** Toolsets */
+            toolsets?: string[];
+        };
+        /** EgressExtrasUpdate */
+        EgressExtrasUpdate: {
+            /** Extras */
+            extras: string[];
+        };
+        /** EgressRead */
+        EgressRead: {
+            /**
+             * Applied
+             * @default true
+             */
+            applied: boolean;
+            /** Effective */
+            effective: string[];
+            /** Extras */
+            extras: string[];
+            /** From Environment */
+            from_environment: string[];
         };
         /**
          * EmailConfigStatus
@@ -6846,6 +6910,8 @@ export interface components {
              * @default false
              */
             requires_approval: boolean;
+            /** Tool Loaded */
+            tool_loaded?: boolean | null;
         };
         /** PoliticaPorOperacion */
         PoliticaPorOperacion: {
@@ -9027,6 +9093,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessagingChannelRuntimeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_effective_permissions_api_agents__agent_id__effective_permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EffectivePermissionsRead"];
                 };
             };
             /** @description Validation Error */
@@ -15216,6 +15315,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppSettingsRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_egress_api_settings_egress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_egress_extras_api_settings_egress_extras_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EgressExtrasUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressRead"];
                 };
             };
             /** @description Validation Error */
