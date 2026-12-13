@@ -12,6 +12,15 @@ const channelName = `Sala ${tag}`;
 
 async function login(page, username, password, start, destination) {
   await page.goto(`${base}${start}`);
+  await page.locator("main.v2-auth .v2-brand").waitFor();
+  await page.locator("main.v2-auth form").waitFor();
+  await checkWidth(page, "Login");
+  if (start !== "/login") {
+    await page.locator('a[href="/forgot-password"]').click();
+    await page.locator('main.v2-auth input[type="email"]').waitFor();
+    await checkWidth(page, "Recuperación");
+    await page.locator('a[href="/login"]').click();
+  }
   await page.getByLabel(/Username|Usuario/i).fill(username);
   await page.getByLabel(/Password|Contraseña/i).fill(password);
   await page.locator("form button[type=submit]").click();
@@ -69,8 +78,10 @@ async function main() {
   }
   try {
     await login(admin, process.env.HQ_USER || "admin", pass, "/login", "/v2");
-    await admin.locator('footer a[href="/"]').click();
-    await admin.waitForURL(`${base}/`);
+    await admin.goto(`${base}/`);
+    await admin.waitForURL(`${base}/v2`);
+    await admin.locator('footer a[href="/v1"]').click();
+    await admin.waitForURL(`${base}/v1`);
     await admin.locator("main.app-shell-main").waitFor();
     await admin.locator('a[href="/v2"]').first().click();
     await admin.waitForURL(`${base}/v2`);
@@ -109,7 +120,8 @@ async function main() {
     await admin.reload();
     await admin.getByText(`@${operator}`, { exact: false }).first().waitFor();
     await checkWidth(admin, "Usuarios");
-    await login(user, operator, operatorPass, "/v2/board?origen=qa", "/v2/board?origen=qa");
+    const deepLink = "/v2/board?origen=qa#canales";
+    await login(user, operator, operatorPass, deepLink, deepLink);
     await user
       .getByText(/Ask an administrator|Pide al administrador/i)
       .first()

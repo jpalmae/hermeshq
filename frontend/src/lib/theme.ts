@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import type { AppSettings } from "../types/api";
 
 export type ThemeMode = AppSettings["theme_mode"];
@@ -61,6 +62,17 @@ export function resolveThemeMode(mode: ThemeMode | null | undefined): ResolvedTh
     return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   }
   return "dark";
+}
+
+function subscribeToTheme(onChange: () => void) {
+  const query = window.matchMedia("(prefers-color-scheme: light)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+export function useV2Theme(mode: ThemeMode | null | undefined) {
+  const resolved = useSyncExternalStore(subscribeToTheme, () => resolveThemeMode(mode));
+  return resolved === "dark" ? "slate" : resolved === "light" ? "paper" : "enterprise";
 }
 
 export function applyThemeToDocument(mode: ThemeMode | null | undefined) {
