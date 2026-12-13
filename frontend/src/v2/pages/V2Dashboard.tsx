@@ -8,6 +8,7 @@ import { v2toast, extractErrorMessage } from "../toast";
 import { AgentAvatar } from "../../components/AgentAvatar";
 import { AreaChart, DonutChart, HBarChart, formatDuration } from "../charts";
 import { useI18n } from "../../lib/i18n";
+import { useSessionStore } from "../../stores/sessionStore";
 
 function statusTone(status: string): "success" | "error" | "warn" | "neutral" {
   if (status === "running") return "success";
@@ -24,23 +25,29 @@ function taskTone(status: string): "success" | "error" | "warn" | "info" | "neut
   return "neutral";
 }
 
-function shortDate(iso: string): string {
+function shortDate(iso: string, locale: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return d.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone:"UTC" });
 }
 
 export function V2Dashboard() {
-  const { t } = useI18n();
-  const { data: agents, isLoading: agentsLoading } = useAgents();
+  const { t, locale } = useI18n();
+  const admin = useSessionStore(s => s.user?.role === "admin");
+  const es = locale === "es";
+  const { data: agents, isLoading: agentsLoading, isError: agentsError, refetch:reloadAgents } = useAgents();
   const { data: health } = useFleetHealth();
-  const { data: analytics } = useTaskAnalytics(14);
-  const { data: tasks } = useTasks();
+  const { data: analytics, isError, refetch } = useTaskAnalytics(14);
+  const { data: tasks, isError:tasksError, refetch:reloadTasks } = useTasks();
   const startAgent = useAgentAction("start");
   const stopAgent = useAgentAction("stop");
 
   const running = (agents ?? []).filter((a) => a.status === "running").length;
   const errored = (agents ?? []).filter((a) => a.status === "error").length;
   const recentTasks = (tasks ?? []).slice(0, 8);
+  const statusTotals=Object.values(analytics?.time_series ?? {}).reduce((total,day)=>({
+    queued: total.queued+(day.queued ?? 0),
+    running: total.running+(day.running ?? 0),
+  }),{queued:0,running:0});
 
   const trendSeries = useMemo(() => {
     if (!analytics?.time_series) return [];
@@ -50,7 +57,7 @@ export function V2Dashboard() {
     const other = { name: t("v2.other"), color: "var(--v2-text-muted)", points: [] as { label: string; value: number }[] };
     for (const day of days) {
       const bucket = analytics.time_series[day] ?? {};
-      const label = shortDate(day);
+      const label = shortDate(day,locale);
       completed.points.push({ label, value: bucket.completed ?? 0 });
       failed.points.push({ label, value: bucket.failed ?? 0 });
       const otherCount = Object.entries(bucket)
@@ -59,7 +66,7 @@ export function V2Dashboard() {
       other.points.push({ label, value: otherCount });
     }
     return [completed, failed, other];
-  }, [analytics, t]);
+  }, [analytics, t,locale]);
 
   const agentStatusSegments = useMemo(() => {
     const breakdown = health?.status_breakdown ?? {};
@@ -107,37 +114,40 @@ export function V2Dashboard() {
         <div>
           <h1 className="v2-page-title">{t("v2.fleetOverview")}</h1>
           <p className="v2-page-subtitle">
-            {(agents ?? []).length} {t("v2.agentsConfigured")} · {running} {t("v2.running")}
+            {agents ? `${agents.length} ${t("v2.agentsConfigured")} · ${running} ${t("v2.running")}` : "—"}
           </p>
         </div>
-        <Link to="/v2/agents" className="v2-btn v2-btn-primary">
-          {t("v2.newAgent")}
-        </Link>
+        <div style={{display:"flex",gap:8}}>
+          <Link to="/v2/approvals" className="v2-btn v2-btn-secondary">{es?"Aprobaciones":"Approvals"}</Link>
+          {admin && <Link to="/v2/agents?new=1" className="v2-btn v2-btn-primary">{t("v2.newAgent")}</Link>}
+        </div>
       </div>
 
+      {isError && <p role="alert">{t("dashboard.metricsError")} <button className="v2-btn" onClick={()=>void refetch()}>{t("v2.retry")}</button></p>}
       <div className="v2-kpi-strip">
         <div className="v2-kpi" data-tone={running > 0 ? "success" : undefined}>
           <div className="v2-kpi-label">{t("v2.running")}</div>
-          <div className="v2-kpi-value">{running}</div>
+          <div className="v2-kpi-value">{agents ? running : "—"}</div>
           <div className="v2-kpi-hint">{t("v2.activeNow")}</div>
         </div>
         <div className="v2-kpi" data-tone={errored > 0 ? "error" : undefined}>
           <div className="v2-kpi-label">{t("v2.errors")}</div>
-          <div className="v2-kpi-value">{errored}</div>
+          <div className="v2-kpi-value">{agents ? errored : "—"}</div>
           <div className="v2-kpi-hint">{t("v2.needAttention")}</div>
         </div>
-        <div className="v2-kpi" data-tone={successRate !== null && successRate < 0.9 ? "warn" : "success"}>
+        <div className="v2-kpi" data-tone={successRate === null ? undefined : successRate < 90 ? "warn" : "success"}>
           <div className="v2-kpi-label">{t("v2.successRate")}</div>
-          <div className="v2-kpi-value">{successRate !== null ? `${Math.round(successRate)}%` : "—"}</div>
-          <div className="v2-kpi-hint">{t("v2.lastNDays", { n: analytics?.period_days ?? 14 })} · {analytics?.totals?.total ?? 0} {t("v2.tasks")}</div>
+          <div className="v2-kpi-value">{successRate !== null ? `${successRate}%` : es ? "Sin datos" : "No data"}</div>
+          {analytics && <div className="v2-kpi-hint">{t("v2.lastNDays", { n: analytics.period_days })} · {analytics.totals.evaluated} {es ? "evaluadas" : "evaluated"} · {analytics.totals.partial} {es ? "parciales" : "partial"} · {analytics.totals.cancelled} {es ? "canceladas" : "cancelled"}</div>}
+          {analytics && <div className="v2-kpi-hint">{statusTotals.queued} {es?"en cola":"queued"} · {statusTotals.running} {es?"en curso":"running"} · {analytics.totals.failed} {es?"fallidas":"failed"}</div>}
         </div>
         <div className="v2-kpi">
           <div className="v2-kpi-label">{t("v2.avgCompletion")}</div>
           <div className="v2-kpi-value" style={{ fontSize: 24 }}>
-            {analytics?.completion_metrics ? formatDuration(analytics.completion_metrics.avg_seconds) : "—"}
+            {analytics?.completion_metrics && successRate !== null ? formatDuration(analytics.completion_metrics.avg_seconds) : "—"}
           </div>
           <div className="v2-kpi-hint">
-            p95 {analytics?.completion_metrics ? formatDuration(analytics.completion_metrics.p95_seconds) : "—"}
+            p95 {analytics?.completion_metrics && successRate !== null ? formatDuration(analytics.completion_metrics.p95_seconds) : "—"}
           </div>
         </div>
       </div>
@@ -201,13 +211,13 @@ export function V2Dashboard() {
                 <div className="v2-skeleton" style={{ height: 48, marginBottom: 8 }} />
                 <div className="v2-skeleton" style={{ height: 48 }} />
               </div>
-            ) : (agents ?? []).length === 0 ? (
+            ) : agentsError && !agents ? <button onClick={()=>void reloadAgents()}>{t("v2.retry")}</button> : (agents ?? []).length === 0 ? (
               <div className="v2-empty">
                 <p className="v2-empty-title">{t("v2.noAgentsYet")}</p>
-                <p className="v2-empty-text">{t("v2.createFirstAgent")}</p>
-                <div className="v2-empty-action">
-                  <Link to="/v2/agents" className="v2-btn v2-btn-primary">{t("v2.createAgent")}</Link>
-                </div>
+                <p className="v2-empty-text">{admin ? t("v2.createFirstAgent") : es ? "Pide al administrador que te asigne un agente." : "Ask an administrator to assign you an agent."}</p>
+                {admin && <div className="v2-empty-action">
+                  <Link to="/v2/agents?new=1" className="v2-btn v2-btn-primary">{t("v2.createAgent")}</Link>
+                </div>}
               </div>
             ) : (
               (agents ?? []).slice(0, 6).map((agent) => {
@@ -256,11 +266,11 @@ export function V2Dashboard() {
           <div className="v2-card-header">
             <h2 className="v2-card-title">{t("v2.recentTasks")}</h2>
             <Link to="/v2/tasks" className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
-              {t("v2.board")} →
+              {es ? "Ejecuciones" : "Runs"} →
             </Link>
           </div>
           <div>
-            {recentTasks.length === 0 ? (
+            {tasksError && !tasks ? <button onClick={()=>void reloadTasks()}>{t("v2.retry")}</button> : recentTasks.length === 0 ? (
               <div className="v2-empty">
                 <p className="v2-empty-title">{t("v2.noTasksYet")}</p>
                 <p className="v2-empty-text">{t("v2.noTasksDispatched")}</p>
@@ -270,7 +280,7 @@ export function V2Dashboard() {
                 <div key={task.id} className="v2-agent-row" style={{ gap: 10 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="v2-agent-name" style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {task.title || task.prompt.slice(0, 60)}
+                      <Link to={`/v2/tasks?task=${task.id}`}>{task.title || task.prompt.slice(0, 60)}</Link>
                     </div>
                     <div className="v2-agent-meta">
                       {(agents ?? []).find((a) => a.id === task.agent_id)?.friendly_name ?? task.agent_id.slice(0, 8)}
@@ -278,7 +288,7 @@ export function V2Dashboard() {
                   </div>
                   <span className="v2-pill" data-tone={taskTone(task.status)}>
                     <span className="v2-pill-dot" />
-                    {task.status}
+                    {task.metadata?.resultado_incompleto ? (es ? "Parcial" : "Partial") : task.status}
                   </span>
                 </div>
               ))

@@ -58,16 +58,30 @@ describe("V2AgentPermissionsTab: red efectiva", () => {
     expect(screen.getByText(/Simulación: no ejecuta nada/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Probar" }));
     expect(await screen.findByText("Permitido")).toBeTruthy();
-    expect(await waitFor(() => screen.getByRole("alert").textContent)).toContain("no tiene cargada la herramienta");
+    expect(await waitFor(() => screen.getByRole("alert").textContent)).toContain("no incluye la herramienta");
   });
 
-  it("confirma cuando la herramienta sí está cargada", async () => {
+  it("distingue configuración de ejecución real", async () => {
     red = { mode: "installation", allow_domains: [], deny_domains: [], source: "installation" };
     probar.mockResolvedValue({ allowed: true, reason: null, policy_name: null, requires_approval: false, tool_loaded: true });
     pintar();
     fireEvent.change(screen.getByDisplayValue("ls -la"), { target: { value: "/workspace" } });
     fireEvent.click(screen.getByRole("button", { name: "Probar" }));
-    expect(await screen.findByText("Este agente tiene cargada esa herramienta.")).toBeTruthy();
+    expect(await screen.findByText("Herramienta configurada. Carga y ejecución sin comprobar.")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("evalúa la ruta de lectura y descarta la respuesta al cambiarla", async () => {
+    red = { mode: "installation", allow_domains: [], deny_domains: [], source: "installation" };
+    probar.mockResolvedValue({ allowed: false, reason: "Ruta denegada", policy_name: "Restringida", requires_approval: false });
+    pintar();
+    fireEvent.change(screen.getByDisplayValue("bash"), { target: { value: "read" } });
+    const campo = screen.getByPlaceholderText("/workspace/file.txt");
+    fireEvent.change(campo, { target: { value: "/workspace/privado.txt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Probar" }));
+    expect(await screen.findByText("Ruta denegada")).toBeTruthy();
+    expect(probar).toHaveBeenCalledWith({ agentId: "ag-1", tool: "read", input: { path: "/workspace/privado.txt" } });
+    fireEvent.change(campo, { target: { value: "/workspace/otro.txt" } });
+    expect(screen.queryByText("Ruta denegada")).toBeNull();
   });
 });

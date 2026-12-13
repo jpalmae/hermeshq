@@ -1,14 +1,15 @@
 import { useMemo, useState, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { useAgents } from "../../api/agents";
+import { Link, useSearchParams } from "react-router-dom";
+import { ExecutionResult } from "../../components/ExecutionResult";
+import { useAgents, useAgentAction } from "../../api/agents";
 import { useCancelTask, useDeleteTask, useTasks, useUpdateTaskBoard } from "../../api/tasks";
-import { useCreateTask } from "../../api/tasks";
+import { BOARD_COLUMNS as COLUMNS, PAGE_SIZE, useCreateTask, useTaskDetail } from "../../api/tasks";
 import { useRealtimeStore } from "../../stores/realtimeStore";
 import { v2toast, extractErrorMessage } from "../toast";
 import { useI18n } from "../../lib/i18n";
 
-const COLUMNS = ["inbox", "assigned", "in_progress", "review", "done", "blocked", "archived"] as const;
 
 function taskTone(status: string): "success" | "error" | "warn" | "info" | "neutral" {
   if (status === "completed") return "success";
@@ -24,10 +25,29 @@ function excerpt(text: string | null | undefined, max = 110): string {
 }
 
 export function V2TasksPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const es = locale === "es";
   const queryClient = useQueryClient();
   const { data: agents } = useAgents();
-  const { data: tasks } = useTasks();
+  const [params,setParams] = useSearchParams();
+  const agentFilter = params.get("agent") ?? "";
+  const page = Math.max(0, Number.parseInt(params.get("page") ?? "0",10) || 0);
+  const listParams = (filter=agentFilter,index=page) => {
+    const next = new URLSearchParams();
+    if (filter) next.set("agent",filter);
+    if (index>0) next.set("page",String(index));
+    return next;
+  };
+  const setPage=(index:number)=>setParams(listParams(agentFilter,index));
+  function detailParams(id:string,filter=agentFilter,index=page) {
+    const next=listParams(filter,index);
+    next.set("task",id);
+    return next;
+  }
+  const { data: tasks, isError, isLoading, refetch } = useTasks(agentFilter, page);
+  const detail = useTaskDetail(params.get("task"));
+  const start = useAgentAction("start");
+  const [startFirst,setStartFirst] = useState(false);
   const createTask = useCreateTask();
   const cancelTask = useCancelTask();
   const deleteTask = useDeleteTask();
@@ -44,27 +64,27 @@ export function V2TasksPage() {
 
   const COLUMN_LABELS: Record<string, string> = {
     inbox: t("v2.inbox"),
-    assigned: t("v2.assigned"),
-    in_progress: t("v2.inProgress"),
+    planned: es ? "Planificada" : "Planned",
+    running: t("v2.inProgress"),
     review: t("v2.review"),
     done: t("v2.done"),
     blocked: t("v2.blocked"),
-    archived: t("v2.archived"),
+    failed: es ? "Fallidas o canceladas" : "Failed or cancelled",
   };
 
-  const [agentFilter, setAgentFilter] = useState("");
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [agentId, setAgentId] = useState("");
 
   const agentsById = useMemo(() => new Map((agents ?? []).map((a) => [a.id, a])), [agents]);
+  const stopped = !!agentId && agentsById.get(agentId)?.status !== "running";
 
   const grouped = useMemo(() => {
     const map = new Map<string, typeof tasks>();
     for (const col of COLUMNS) map.set(col, []);
-    for (const task of tasks ?? []) {
+    for (const task of tasks?.slice(0,PAGE_SIZE) ?? []) {
       if (agentFilter && task.agent_id !== agentFilter) continue;
-      const col = task.board_column ?? "inbox";
+      const col = COLUMNS.includes(task.board_column) ? task.board_column : "inbox";
       map.set(col, [...(map.get(col) ?? []), task]);
     }
     return map;
@@ -91,8 +111,10 @@ export function V2TasksPage() {
   }
 
   async function handleDelete(taskId: string) {
+    if (!window.confirm(es ? "¿Eliminar la ejecución y su historial?" : "Delete this run and its history?")) return;
     try {
       await deleteTask.mutateAsync(taskId);
+      if (params.get("task")===taskId) setParams(listParams());
       v2toast.success(t("v2.taskDeleted"));
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.deleteFailed")));
@@ -103,9 +125,11 @@ export function V2TasksPage() {
     e.preventDefault();
     if (!prompt.trim() || !agentId) return;
     try {
-      await createTask.mutateAsync({ agent_id: agentId, prompt: prompt.trim() });
+      if (stopped && startFirst) await start.mutateAsync(agentId);
+      const created = await createTask.mutateAsync({ agent_id: agentId, prompt: prompt.trim() });
+      setParams(detailParams(created.id,agentFilter ? agentId : "",0));
       setPrompt("");
-      v2toast.success(t("v2.taskDispatched"));
+      v2toast.success(stopped && !startFirst ? (es ? "En cola: inicia el agente para ejecutar." : "Queued: start the agent to run.") : t("v2.queued"));
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.dispatchFailed")));
     }
@@ -115,14 +139,15 @@ export function V2TasksPage() {
     <div>
       <div className="v2-page-header">
         <div>
-          <h1 className="v2-page-title">{t("v2.taskBoard")}</h1>
+          <h1 className="v2-page-title">{es ? "Ejecuciones" : "Runs"}</h1>
           <p className="v2-page-subtitle">{t("v2.dragCardsOrDispatch")}</p>
         </div>
         <select
           className="v2-select"
           style={{ width: 200 }}
+          aria-label={t("v2.allAgents")}
           value={agentFilter}
-          onChange={(e) => setAgentFilter(e.target.value)}
+          onChange={(e) => setParams(listParams(e.target.value,0))}
         >
           <option value="">{t("v2.allAgents")}</option>
           {(agents ?? []).map((agent) => (
@@ -137,8 +162,9 @@ export function V2TasksPage() {
         <select
           className="v2-select"
           style={{ width: 220 }}
+          aria-label={t("v2.selectAgent")}
           value={agentId}
-          onChange={(e) => setAgentId(e.target.value)}
+          onChange={(e) => {setAgentId(e.target.value);setStartFirst(false);}}
           required
         >
           <option value="">{t("v2.selectAgent")}</option>
@@ -152,16 +178,29 @@ export function V2TasksPage() {
           className="v2-input"
           style={{ flex: 1 }}
           placeholder={t("v2.whatShouldAgentDo")}
+          aria-label={t("v2.whatShouldAgentDo")}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           required
         />
-        <button type="submit" className="v2-btn v2-btn-primary" disabled={createTask.isPending || !prompt.trim() || !agentId}>
-          {createTask.isPending ? t("v2.sending") : t("v2.dispatch")}
+        {stopped && <label><input type="checkbox" checked={startFirst} onChange={e=>setStartFirst(e.target.checked)} /> {es ? "Iniciar agente detenido" : "Start stopped agent"}</label>}
+        <button type="submit" className="v2-btn v2-btn-primary" disabled={start.isPending || createTask.isPending || !prompt.trim() || !agentId}>
+          {createTask.isPending ? t("v2.sending") : stopped && !startFirst ? (es ? "Dejar en cola" : "Queue only") : t("v2.dispatch")}
         </button>
       </form>
 
-      <div className="v2-board">
+      {params.has("task") && <>
+        <button className="v2-btn" onClick={()=>setParams(listParams())}>{t("v2.close")}</button>
+        {detail.isError ? <p role="alert">{es ? "Ejecución no disponible" : "Run unavailable"}</p>
+          : detail.data ? <ExecutionResult task={detail.data}/> : t("v2.loading")}
+      </>}
+      {isError && <div role="alert">{es ? "No se pudo actualizar el historial." : "Unable to refresh history."} <button onClick={()=>void refetch()}>{t("v2.retry")}</button></div>}
+      {(page > 0 || (tasks?.length ?? 0) > PAGE_SIZE) && <div>
+        <button className="v2-btn" disabled={!page} onClick={()=>setPage(page-1)}>← {es ? "Anteriores" : "Previous"}</button>
+        {page+1}
+        <button className="v2-btn" disabled={(tasks?.length ?? 0)<=PAGE_SIZE} onClick={()=>setPage(page+1)}>{es ? "Siguientes" : "Next"} →</button>
+      </div>}
+      {isLoading ? t("v2.loading") : tasks && <div className="v2-board">
         {COLUMNS.map((column) => {
           const columnTasks = grouped.get(column) ?? [];
           const isDropTarget = draggedId && draggedTaskColumn !== column;
@@ -196,13 +235,14 @@ export function V2TasksPage() {
                         onDragEnd={() => setDraggedId(null)}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
-                          <div className="v2-board-card-title">{task.title ?? excerpt(task.prompt, 48)}</div>
+                          <Link className="v2-board-card-title" to={`?${detailParams(task.id)}`}>{task.title || excerpt(task.prompt, 48) || task.id}</Link>
                           <span className={`v2-pill`} data-tone={taskTone(task.status)}>
                             <span className="v2-pill-dot" />
-                            {task.status}
+                            {task.metadata?.resultado_incompleto ? (es ? "Parcial" : "Partial") : task.status}
                           </span>
                         </div>
-                        <div className="v2-board-card-text">{excerpt(task.prompt)}</div>
+                        <div className="v2-board-card-text">{excerpt(task.error_message || task.response || task.prompt)}</div>
+                        {task.status==="queued" && agent?.status==="stopped" && <button className="v2-btn" disabled={start.isPending} onClick={()=>start.mutate(agent.id,{onError:e=>v2toast.error(extractErrorMessage(e))})}>{es ? "Iniciar agente detenido" : "Start stopped agent"}</button>}
                         <div className="v2-board-card-meta">
                           <span className="v2-mono" style={{ color: "var(--v2-text-muted)", fontSize: 11 }}>
                             {agent?.friendly_name || agent?.name || task.agent_id.slice(0, 8)}
@@ -213,6 +253,7 @@ export function V2TasksPage() {
                             className="v2-select"
                             style={{ fontSize: 11.5, padding: "3px 6px", width: "auto" }}
                             value={task.board_column ?? "inbox"}
+                            aria-label={`${es?"Columna":"Column"} · ${task.title || task.id}`}
                             onChange={(e) => void handleMove(task.id, e.target.value)}
                           >
                             {COLUMNS.map((col) => (
@@ -237,7 +278,7 @@ export function V2TasksPage() {
             </section>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }

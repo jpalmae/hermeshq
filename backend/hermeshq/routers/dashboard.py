@@ -1,8 +1,9 @@
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import and_, false, func, select
+from sqlalchemy import and_, case, false, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hermeshq.core.security import get_accessible_agent_ids, get_current_user, is_admin
@@ -23,7 +24,7 @@ from hermeshq.schemas.dashboard import (
     DashboardTaskStatsRead,
     DashboardTokenStatsRead,
 )
-from hermeshq.services.task_visibility import task_visibility_clause
+from hermeshq.services.task_visibility import execution_clause, task_visibility_clause
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
@@ -55,9 +56,9 @@ async def overview(
         else select(func.count()).select_from(Agent).where(Agent.status == "running", _active_agent_clause())
     )
     total_tasks = await db.scalar(
-        select(func.count()).select_from(Task).where(task_scope)
-        if not is_admin(current_user)
-        else select(func.count()).select_from(Task)
+        select(func.count())
+        .select_from(Task)
+        .where(execution_clause(), task_scope if not is_admin(current_user) else True)
     )
     queued_tasks = await db.scalar(
         select(func.count()).select_from(Task).where(Task.status == "queued", task_scope)
@@ -137,7 +138,7 @@ async def task_stats(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    statement = select(Task.status, func.count()).group_by(Task.status)
+    statement = select(Task.status, func.count()).where(execution_clause()).group_by(Task.status)
     if not is_admin(current_user):
         accessible_ids = await get_accessible_agent_ids(db, current_user)
         statement = statement.where(Task.agent_id.in_(accessible_ids)) if accessible_ids else statement.where(false())
@@ -232,7 +233,11 @@ async def fleet_health(
     status_breakdown = dict(by_status.all())
 
     # Task outcome summary
-    task_outcomes = await db.execute(select(Task.status, func.count()).where(task_scope).group_by(Task.status))
+    if not is_admin(current_user):
+        task_scope = and_(task_scope, task_visibility_clause(current_user.id))
+    task_outcomes = await db.execute(
+        select(Task.status, func.count()).where(task_scope, execution_clause()).group_by(Task.status)
+    )
     task_summary = dict(task_outcomes.all())
 
     # Recent errors (last 24h)
@@ -292,17 +297,25 @@ async def task_analytics(
     days = max(1, min(days, 90))  # clamp 1-90
 
     since = datetime.now(UTC) - timedelta(days=days)
+    task_scope = and_(task_scope, execution_clause())
+    outcome = case(
+        (
+            and_(Task.status == "completed", Task.metadata_json["resultado_incompleto"].as_boolean().is_(True)),
+            "partial",
+        ),
+        else_=Task.status,
+    ).label("outcome")
 
     # --- Daily task counts by status ---
     daily_rows = (
         await db.execute(
             select(
                 func.date_trunc("day", Task.queued_at).label("day"),
-                Task.status,
+                outcome,
                 func.count().label("cnt"),
             )
             .where(Task.queued_at >= since, task_scope)
-            .group_by("day", Task.status)
+            .group_by("day", "outcome")
             .order_by("day")
         )
     ).all()
@@ -362,17 +375,10 @@ async def task_analytics(
     ).scalar()
 
     # --- Total counts for success rate ---
-    total_in_period = (
-        await db.scalar(select(func.count()).select_from(Task).where(Task.queued_at >= since, task_scope)) or 0
-    )
-    failed_in_period = (
-        await db.scalar(
-            select(func.count()).select_from(Task).where(Task.status == "failed", Task.queued_at >= since, task_scope)
-        )
-        or 0
-    )
-
-    success_rate = ((total_in_period - failed_in_period) / total_in_period * 100) if total_in_period > 0 else 100.0
+    counts: Counter[str] = Counter()
+    for bucket in time_series.values():
+        counts.update(bucket)
+    evaluated = counts["completed"] + counts["partial"] + counts["failed"]
 
     # --- Top failing agents (last 7 days) ---
     seven_days_ago = datetime.now(UTC) - timedelta(days=7)
@@ -408,9 +414,12 @@ async def task_analytics(
             "p95_seconds": round(float(p95_row or 0), 1),
         },
         "totals": {
-            "total": total_in_period,
-            "failed": failed_in_period,
-            "success_rate": round(success_rate, 1),
+            "total": sum(counts.values()),
+            "failed": counts["failed"],
+            "evaluated": evaluated,
+            "partial": counts["partial"],
+            "cancelled": counts["cancelled"],
+            "success_rate": round(counts["completed"] * 100 / evaluated, 1) if evaluated else None,
         },
         "top_failing_agents": top_failing,
         "period_days": days,

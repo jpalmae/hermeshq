@@ -56,7 +56,7 @@ describe("PermissionPoliciesTab", () => {
     expect(screen.getByText("Red abierta: todo internet")).toBeTruthy();
   });
 
-  it("una política abierta se cierra por dominios y guarda la lista de denegados", () => {
+  it("una política abierta se cierra por dominios y guarda la lista de denegados", async () => {
     politicas = [];
     pintar();
     fireEvent.click(screen.getByRole("button", { name: "Nueva Política" }));
@@ -65,12 +65,13 @@ describe("PermissionPoliciesTab", () => {
     fireEvent.change(screen.getByLabelText("Dominios denegados"), { target: { value: "*.Example.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Añadir" }));
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await screen.findByRole("button", { name: "Nueva Política" });
     expect(crear).toHaveBeenCalledTimes(1);
     const payload = crear.mock.calls[0][0] as { network_rules: Record<string, unknown> };
     expect(payload.network_rules).toEqual({ allow_domains: [], deny_domains: [".example.com"], deny_all: false });
   });
 
-  it("una política cerrada se abre por dominios y guarda la lista de permitidos", () => {
+  it("una política cerrada se abre por dominios y guarda la lista de permitidos", async () => {
     politicas = [];
     pintar();
     fireEvent.click(screen.getByRole("button", { name: "Nueva Política" }));
@@ -81,6 +82,7 @@ describe("PermissionPoliciesTab", () => {
     fireEvent.change(screen.getByLabelText("Dominios permitidos"), { target: { value: ".openai.com" } });
     fireEvent.keyDown(screen.getByLabelText("Dominios permitidos"), { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await screen.findByRole("button", { name: "Nueva Política" });
     const payload = crear.mock.calls[0][0] as { network_rules: Record<string, unknown> };
     expect(payload.network_rules).toEqual({ allow_domains: [".openai.com"], deny_domains: [], deny_all: true });
   });

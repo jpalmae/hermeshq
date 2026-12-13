@@ -106,7 +106,10 @@ class DashboardCompletionMetricsRead(BaseModel):
 class DashboardAnalyticsTotalsRead(BaseModel):
     total: int
     failed: int
-    success_rate: float
+    evaluated: int
+    partial: int
+    cancelled: int
+    success_rate: float | None
 
 
 class DashboardTopFailingAgentRead(BaseModel):

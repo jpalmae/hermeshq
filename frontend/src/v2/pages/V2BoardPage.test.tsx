@@ -67,6 +67,9 @@ const acciones = {
 
 vi.mock("../../api/agents", () => ({ useAgents: () => ({ data: AGENTES }) }));
 vi.mock("../../api/users", () => ({ useUsers: () => ({ data: USUARIOS }) }));
+vi.mock("../../stores/sessionStore", () => ({
+  useSessionStore: (selector: (s: object) => unknown) => selector({user: {id: "admin", role: "admin"}}),
+}));
 vi.mock("../../api/board", () => ({
   useBoardChannels: () => ({ data: mundo.canales, isLoading: false }),
   useBoardTasks: (_id: string | null, _estado?: string, limite = 50) => {
@@ -115,11 +118,17 @@ beforeEach(() => {
 });
 
 describe("V2BoardPage: tablero de trabajo compartido", () => {
-  it("sin canales muestra el estado vacío", () => {
+  it("sin canales permite crear el primero con una persona invitada", async () => {
     mundo.canales = [];
     pintar();
     expect(screen.getByText("Sin canales todavía")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Operaciones/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Nuevo canal"}));
+    fireEvent.change(screen.getAllByRole("textbox")[0], {target: {value: "Primer equipo"}});
+    fireEvent.click(screen.getByRole("checkbox", {name: /Mia/}));
+    fireEvent.click(screen.getByRole("button", {name: "Crear canal"}));
+    expect(acciones.crearCanal.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({user_ids: ["u1"]}));
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Crear canal"})).toBeNull());
   });
 
   it("muestra los canales con sus miembros y avisa cuáles están detenidos", () => {

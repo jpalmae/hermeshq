@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { useAgents } from "../../api/agents";
 import { useLogs } from "../../api/logs";
 import { useI18n } from "../../lib/i18n";
+import { useSessionStore } from "../../stores/sessionStore";
+import { AuditPage } from "../../pages/AuditPage";
 
 function severityTone(severity: string): "error" | "warn" | "info" | "neutral" {
   if (severity === "error" || severity === "critical") return "error";
@@ -12,30 +15,40 @@ function severityTone(severity: string): "error" | "warn" | "info" | "neutral" {
 }
 
 export function V2AuditPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const admin = useSessionStore(s=>s.user?.role==="admin");
+  const [params,setParams] = useSearchParams();
+  const administrative = params.get("tab") === "admin";
   const { data: agents } = useAgents();
   const [agentFilter, setAgentFilter] = useState("");
   const [query, setQuery] = useState("");
-  const { data: logsPages, fetchNextPage, hasNextPage, isFetchingNextPage } = useLogs(agentFilter || undefined, 100, query);
+  const taskId=params.get("task") || undefined;
+  const { data: logsPages, fetchNextPage, hasNextPage, isFetchingNextPage,isError,refetch,isLoading } = useLogs(agentFilter || undefined, 100, query,taskId);
 
   const logs = useMemo(() => logsPages?.pages.flatMap((page) => page.items) ?? [], [logsPages]);
 
+  const switchView = admin && <button className="v2-btn v2-btn-secondary" onClick={()=>setParams(administrative ? {} : {tab:"admin"})}>
+    {administrative ? t("v2.activity") : locale==="es" ? "Auditoría administrativa" : "Administrative audit"}
+  </button>;
+  if (admin && administrative) return <>{switchView}<AuditPage /></>;
   return (
     <div>
       <div className="v2-page-header">
         <div>
-          <h1 className="v2-page-title">{t("v2.auditLog")}</h1>
-          <p className="v2-page-subtitle">{t("v2.activityAllAgents")}</p>
+          <h1 className="v2-page-title">{t("v2.activity")}</h1>
+          {taskId && <button className="v2-btn" onClick={()=>setParams({})}>{locale==="es"?"Quitar filtro de ejecución":"Clear run filter"} · {taskId} ×</button>}
+          {switchView}
         </div>
         <div style={{ display: "flex", gap: 10 }}>
           <input
+            aria-label={t("v2.searchEvents")}
             className="v2-input"
             style={{ width: 220 }}
             placeholder={t("v2.searchEvents")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <select className="v2-select" style={{ width: 180 }} value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)}>
+          <select className="v2-select" aria-label={t("v2.allAgents")} style={{ width: 180 }} value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)}>
             <option value="">{t("v2.allAgents")}</option>
             {(agents ?? []).map((agent) => (
               <option key={agent.id} value={agent.id}>{agent.friendly_name || agent.name}</option>
@@ -59,7 +72,8 @@ export function V2AuditPage() {
               <tr>
                 <td colSpan={4}>
                   <div className="v2-empty">
-                    <p className="v2-empty-title">{t("v2.noEvents")}</p>
+                    {isError ? <button onClick={()=>void refetch()}>{t("v2.retry")}</button> :
+                      <p className="v2-empty-title">{isLoading?t("v2.loading"):t("v2.noEvents")}</p>}
                   </div>
                 </td>
               </tr>
@@ -76,7 +90,7 @@ export function V2AuditPage() {
                   </td>
                   <td style={{ maxWidth: 420 }}>
                     <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {log.message ?? "—"}
+                      {log.task_id ? <Link to={`/v2/tasks?task=${log.task_id}`}>{log.message || log.task_id} ↗</Link> : log.message ?? "—"}
                     </div>
                   </td>
                   <td>

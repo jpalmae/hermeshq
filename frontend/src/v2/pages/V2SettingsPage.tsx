@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { useAgents } from "../../api/agents";
@@ -146,14 +147,10 @@ export function V2SettingsPage() {
   const deletePublicChatKey = useDeletePublicChatKey();
   const permanentlyDeletePublicChatKey = usePermanentlyDeletePublicChatKey();
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
-    const pedida = pestañaPedida(window.location.search, TAB_GROUPS.flatMap((group) => group.tabs.map((tab) => tab.id)));
-    if (pedida) {
-      return pedida as SettingsTab;
-    }
-    const stored = localStorage.getItem(TAB_STORAGE_KEY);
-    return (stored as SettingsTab) || "general";
-  });
+  const [params,setParams] = useSearchParams();
+  const valid = TAB_GROUPS.flatMap(group => group.tabs.map(tab=>tab.id));
+  const stored = localStorage.getItem(TAB_STORAGE_KEY) as SettingsTab | null;
+  const activeTab = pestañaPedida(params.toString(),valid) ?? (stored && valid.includes(stored) ? stored : "general");
 
   useEffect(() => {
     localStorage.setItem(TAB_STORAGE_KEY, activeTab);
@@ -177,7 +174,7 @@ export function V2SettingsPage() {
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+      <div className="v2-settings-layout" style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
         <nav style={{ width: 190, flexShrink: 0, position: "sticky", top: 80 }}>
           {TAB_GROUPS.map((group) => (
             <div key={group.groupKey} style={{ marginBottom: 20 }}>
@@ -187,7 +184,7 @@ export function V2SettingsPage() {
               {group.tabs.map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => setParams({tab:tab.id})}
                   style={{
                     display: "block",
                     width: "100%",

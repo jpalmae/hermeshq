@@ -149,12 +149,10 @@ export function LoginPage() {
         if (data.email_mask) {
           sessionStorage.setItem("hermeshq.mfa_email_mask", data.email_mask);
         }
-        navigate("/mfa-verify");
+        navigate("/mfa-verify", {state:location.state});
         return;
       }
       setSession(data.access_token!, null);
-      const from = (location.state as { from?: string } | null)?.from;
-      navigate(from && from !== "/login" ? from : "/");
     } catch (err) {
       setError(loginErrorMessage(err, t));
     } finally {

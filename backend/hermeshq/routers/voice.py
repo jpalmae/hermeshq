@@ -12,6 +12,8 @@ from hermeshq.core.security import get_current_user
 from hermeshq.database import get_db_session
 from hermeshq.models.user import User
 from hermeshq.services.voice import (
+    DEFAULT_PIPER_VOICE,
+    piper_model,
     resolve_active_voice_engine,
     synthesize,
     transcribe,
@@ -59,7 +61,12 @@ async def voice_config(
             "en-GB-RyanNeural",
         ]
     else:
-        voices = [config.get("tts_voice", "es_MX-voice")]
+        voices = [config.get("tts_voice", DEFAULT_PIPER_VOICE)]
+        try:
+            model = piper_model(voices[0])
+            tts_enabled = tts_enabled and model.is_file() and model.with_suffix(".onnx.json").is_file()
+        except ValueError:
+            tts_enabled = False
 
     return {
         "engine": engine,
@@ -90,7 +97,7 @@ async def speech_to_text(
     _stt_limiter.record(user.id)
 
     engine, config = await resolve_active_voice_engine(db)
-    if engine is None:
+    if engine is None or str(config.get("stt_enabled", "true")).lower() != "true":
         raise HTTPException(status_code=503, detail="Voice engine not available")
 
     language = str(config.get("stt_language", "es"))
@@ -98,7 +105,7 @@ async def speech_to_text(
         language = None
 
     try:
-        text, detected_lang = await transcribe(audio_bytes, language=language)
+        text, detected_lang = await transcribe(audio_bytes, language=language, model_name=config.get("stt_model"))
     except Exception:
         logger.error("STT transcription failed", exc_info=True)
         raise HTTPException(status_code=500, detail="Transcription failed")
@@ -112,13 +119,13 @@ async def text_to_speech(
     db: AsyncSession = Depends(get_db_session),
     user: User = Depends(get_current_user),
 ):
-    """Synthesize text to speech audio (MP3)."""
+    """Synthesize text to speech audio."""
     _tts_limiter.check(user.id)
     if len(payload.text) > MAX_TTS_CHARS:
         raise HTTPException(status_code=400, detail=f"Text too long (max {MAX_TTS_CHARS} characters)")
 
     engine, config = await resolve_active_voice_engine(db)
-    if engine is None:
+    if engine is None or str(config.get("tts_enabled", "true")).lower() != "true":
         raise HTTPException(status_code=503, detail="Voice engine not available")
 
     try:
@@ -133,4 +140,4 @@ async def text_to_speech(
         raise HTTPException(status_code=500, detail="Synthesis failed")
     _tts_limiter.record(user.id)
 
-    return Response(content=audio, media_type="audio/mpeg")
+    return Response(content=audio, media_type="audio/wav" if engine == "voice-local" else "audio/mpeg")

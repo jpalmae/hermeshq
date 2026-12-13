@@ -5,11 +5,14 @@ integration packages already bundled with HermesHQ.
 """
 
 import asyncio
+import io
 import logging
 import os
 import platform
-import shutil
+import re
+import wave
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +25,25 @@ _STT_SEMAPHORE: asyncio.Semaphore | None = None
 _TTS_SEMAPHORE: asyncio.Semaphore | None = None
 _WHISPER_MODEL: Any = None
 _WHISPER_MODEL_NAME: str | None = None
+_PIPER_LOCK = asyncio.Lock()
+DEFAULT_PIPER_VOICE = "es_MX-ald-medium"
+
+
+def piper_model(voice: str) -> Path:
+    from hermeshq.config import get_settings
+
+    if not re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}-[A-Za-z0-9_]+-(?:x_low|low|medium|high)", voice):
+        raise ValueError("Invalid Piper voice. Example: es_MX-ald-medium")
+    return get_settings().workspaces_root / "_voices" / f"{voice}.onnx"
+
+
+async def install_piper_voice(voice: str) -> None:
+    from piper.download_voices import download_voice
+
+    model = piper_model(voice)
+    async with _PIPER_LOCK:
+        model.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(download_voice, voice, model.parent)
 
 
 def _get_stt_semaphore() -> asyncio.Semaphore:
@@ -158,14 +180,16 @@ def _load_whisper(model_name: str):
     return _WHISPER_MODEL
 
 
-async def transcribe(audio_bytes: bytes, *, language: str | None = None) -> tuple[str, str]:
+async def transcribe(
+    audio_bytes: bytes, *, language: str | None = None, model_name: str | None = None
+) -> tuple[str, str]:
     """Transcribe audio bytes to text.
 
     Returns (text, detected_language).
     Runs in a thread via asyncio.to_thread with a semaphore to limit concurrency.
     """
 
-    model_name = _default_whisper_model()
+    model_name = model_name or _default_whisper_model()
     semaphore = _get_stt_semaphore()
 
     async with semaphore:
@@ -201,16 +225,14 @@ def _whisper_transcribe_sync(model, audio_bytes: bytes, language: str | None):
     if _is_silent(audio_array):
         logger.info("Audio detected as silent (RMS below threshold), skipping Whisper")
 
-        class _EmptyInfo:
-            language = language or "es"
-
-        return [], _EmptyInfo()
+        return [], SimpleNamespace(language=language or "es")
 
     kwargs: dict[str, Any] = {"beam_size": 5}
     if language and language != "auto":
         kwargs["language"] = language
 
-    return model.transcribe(audio_array, **kwargs)
+    segments, info = model.transcribe(audio_array, **kwargs)
+    return list(segments), info
 
 
 def _bytes_to_numpy(audio_bytes: bytes):
@@ -268,7 +290,7 @@ async def synthesize(
     engine: str | None = None,
     config: dict | None = None,
 ) -> bytes:
-    """Synthesize text to speech audio (MP3).
+    """Synthesize text to speech audio.
 
     Uses edge-tts for voice-edge engine, piper for voice-local.
     """
@@ -278,13 +300,11 @@ async def synthesize(
     cfg = config or {}
 
     if engine == "voice-local":
-        return await _synthesize_piper(text, voice or cfg.get("tts_voice", "es_MX-voice"))
+        return await _synthesize_piper(text, voice or cfg.get("tts_voice", DEFAULT_PIPER_VOICE))
     return await _synthesize_edge(text, voice or cfg.get("tts_voice", "es-MX-JorgeNeural"))
 
 
 async def _synthesize_edge(text: str, voice: str) -> bytes:
-    import io
-
     import edge_tts
 
     sem = _get_tts_semaphore()
@@ -294,25 +314,27 @@ async def _synthesize_edge(text: str, voice: str) -> bytes:
         async for chunk in communicate.stream():
             if chunk["type"] == "audio":
                 buf.write(chunk["data"])
-        buf.seek(0)
-        return buf.read()
+        if not buf.tell():
+            raise RuntimeError("No audio returned by Edge TTS")
+        return buf.getvalue()
 
 
 async def _synthesize_piper(text: str, voice: str) -> bytes:
-    piper_bin = shutil.which("piper")
-    if not piper_bin:
-        raise RuntimeError("piper binary not found on PATH")
+    from piper import PiperVoice
+
+    model = piper_model(voice)
+    if not model.is_file() or not model.with_suffix(".onnx.json").is_file():
+        raise ValueError("Install the selected Piper voice before synthesis")
+
+    def generate() -> bytes:
+        engine = PiperVoice.load(str(model))
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as output:
+            engine.synthesize_wav(text, output)
+        if audio.tell() <= 44:
+            raise RuntimeError("Piper returned no audio")
+        return audio.getvalue()
 
     sem = _get_tts_semaphore()
     async with sem:
-        proc = await asyncio.create_subprocess_exec(
-            piper_bin,
-            "--model",
-            voice,
-            "--output-raw",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, _stderr = await proc.communicate(text.encode("utf-8"))
-        return stdout
+        return await asyncio.to_thread(generate)

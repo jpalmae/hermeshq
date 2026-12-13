@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,42 @@ from hermeshq.services.managed_integration_health import ManagedIntegrationTestE
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agents", tags=["agents"])
+
+
+@router.post("/{agent_id}/integrations/{integration_slug}/sample")
+async def voice_sample(
+    agent_id: str,
+    integration_slug: str,
+    install: bool = False,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+) -> Response:
+    from hermeshq.services.managed_capabilities import get_managed_integration
+    from hermeshq.services.managed_integration_config import build_trusted_integration_config
+    from hermeshq.services.voice import DEFAULT_PIPER_VOICE, install_piper_voice, synthesize
+
+    agent = await ensure_agent_access(db, current_user, agent_id)
+    if integration_slug not in {"voice-local", "voice-edge"}:
+        raise HTTPException(status_code=404, detail="No voice sample for this integration")
+    integration = get_managed_integration(integration_slug, await _load_enabled_integration_slugs(db))
+    cfg = build_trusted_integration_config(agent, integration_slug, integration) if integration else None
+    if cfg is None or cfg.get("tts_enabled", "true").lower() != "true":
+        raise HTTPException(status_code=409, detail="Enable text-to-speech first")
+    local = integration_slug == "voice-local"
+    voice = cfg.get("tts_voice") or (DEFAULT_PIPER_VOICE if local else "es-MX-JorgeNeural")
+    try:
+        if local and install:
+            await asyncio.wait_for(install_piper_voice(voice), timeout=120)
+        text = "Esta es una prueba de voz." if voice.startswith("es") else "This is a voice sample."
+        audio = await asyncio.wait_for(synthesize(text, voice=voice, engine=integration_slug), timeout=45)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Voice sample failed for %s: %s", integration_slug, type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="No audio generated. Verify the selected voice and connection."
+        ) from exc
+    return Response(content=audio, media_type="audio/wav" if local else "audio/mpeg", headers={"X-Voice": voice})
 
 
 @router.post("/{agent_id}/integrations/{integration_slug}/test", response_model=ManagedIntegrationTestResult)

@@ -19,7 +19,7 @@ class CommsRouter:
         self.session_factory = session_factory
         self.event_broker = event_broker
 
-    async def send_message(self, payload: MessageCreate) -> AgentMessage:
+    async def send_message(self, payload: MessageCreate, *, sender_user_id: str | None = None) -> AgentMessage:
         async with self.session_factory() as session:
             dump = payload.model_dump()
             es_delegacion = payload.message_type == "delegate"
@@ -28,6 +28,7 @@ class CommsRouter:
                 from_agent_id=dump["from_agent_id"],
                 to_agent_id=dump["to_agent_id"],
                 message_type=dump["message_type"],
+                status="delegated" if es_delegacion else "recorded",
                 content=dump["content"],
                 metadata_json=metadata,
             )
@@ -43,6 +44,7 @@ class CommsRouter:
             if es_delegacion:
                 delegated_task = Task(
                     agent_id=payload.to_agent_id,
+                    created_by_user_id=sender_user_id,
                     source_agent_id=payload.from_agent_id,
                     parent_task_id=metadata.get("parent_task_id"),
                     title=metadata.get("title"),

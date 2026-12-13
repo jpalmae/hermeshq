@@ -500,6 +500,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/integrations/{integration_slug}/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Voice Sample */
+        post: operations["voice_sample_api_agents__agent_id__integrations__integration_slug__sample_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/integrations/{integration_slug}/test": {
         parameters: {
             query?: never;
@@ -545,6 +562,23 @@ export interface paths {
         put?: never;
         /** Restart Agent */
         post: operations["restart_agent_api_agents__agent_id__restart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Agent */
+        post: operations["restore_agent_api_agents__agent_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2821,6 +2855,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scheduled-tasks/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Schedule */
+        get: operations["preview_schedule_api_scheduled_tasks_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scheduled-tasks/{scheduled_task_id}": {
         parameters: {
             query?: never;
@@ -2838,6 +2889,23 @@ export interface paths {
         head?: never;
         /** Update Scheduled Task Delivery */
         patch: operations["update_scheduled_task_delivery_api_scheduled_tasks__scheduled_task_id__patch"];
+        trace?: never;
+    };
+    "/api/scheduled-tasks/{scheduled_task_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Schedule Activity */
+        get: operations["schedule_activity_api_scheduled_tasks__scheduled_task_id__activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/scheduled-tasks/{scheduled_task_id}/approve": {
@@ -3584,7 +3652,7 @@ export interface paths {
         put?: never;
         /**
          * Text To Speech
-         * @description Synthesize text to speech audio (MP3).
+         * @description Synthesize text to speech audio.
          */
         post: operations["text_to_speech_api_voice_tts_post"];
         delete?: never;
@@ -5446,10 +5514,16 @@ export interface components {
         };
         /** DashboardAnalyticsTotalsRead */
         DashboardAnalyticsTotalsRead: {
+            /** Cancelled */
+            cancelled: number;
+            /** Evaluated */
+            evaluated: number;
             /** Failed */
             failed: number;
+            /** Partial */
+            partial: number;
             /** Success Rate */
-            success_rate: number;
+            success_rate: number | null;
             /** Total */
             total: number;
         };
@@ -7228,10 +7302,18 @@ export interface components {
         ScheduledTaskApprove: {
             /** Cron Expression */
             cron_expression: string;
+            /** Definition Version */
+            definition_version?: number | null;
+            /** Destinations */
+            destinations?: string[] | null;
             /** Output Format */
             output_format?: string | null;
             /** Prompt */
             prompt: string;
+            /** Timezone */
+            timezone?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
         };
         /** ScheduledTaskCreate */
         ScheduledTaskCreate: {
@@ -7290,6 +7372,8 @@ export interface components {
             delivery_key_id?: string | null;
             /** Enabled */
             enabled: boolean;
+            /** Execution Task Id */
+            execution_task_id?: string | null;
             /** Id */
             id: string;
             /** Last Run */
@@ -9211,6 +9295,42 @@ export interface operations {
             };
         };
     };
+    voice_sample_api_agents__agent_id__integrations__integration_slug__sample_post: {
+        parameters: {
+            query?: {
+                install?: boolean;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+                integration_slug: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     test_agent_integration_api_agents__agent_id__integrations__integration_slug__test_post: {
         parameters: {
             query?: never;
@@ -9287,6 +9407,39 @@ export interface operations {
         };
     };
     restart_agent_api_agents__agent_id__restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_agent_api_agents__agent_id__restore_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -14814,6 +14967,40 @@ export interface operations {
             };
         };
     };
+    preview_schedule_api_scheduled_tasks_preview_get: {
+        parameters: {
+            query: {
+                cron: string;
+                timezone: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_scheduled_task_api_scheduled_tasks__scheduled_task_id__put: {
         parameters: {
             query?: never;
@@ -14906,6 +15093,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduledTaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_activity_api_scheduled_tasks__scheduled_task_id__activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scheduled_task_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */

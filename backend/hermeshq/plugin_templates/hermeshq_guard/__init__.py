@@ -216,6 +216,23 @@ def _on_post_llm_call(
     **_: Any,
 ) -> None:
     tools = _TURN_STATE.pop(str(turn_id), {"tools": []}).get("tools", [])
+    if platform == "hermeshq":
+        try:
+            task_id = json.loads(os.environ.get("HERMESHQ_TASK_PAYLOAD", "{}")).get("task_id")
+        except (ValueError, AttributeError):
+            return
+        if task_id and turn_id:
+            _telemetry_post(
+                "/control/telemetry/turn",
+                {
+                    "platform": platform,
+                    "task_id": str(task_id),
+                    "turn_id": str(turn_id),
+                    "model": model or "",
+                    "tools": tools[:100],
+                },
+            )
+        return
     _telemetry_post(
         "/control/telemetry/turn",
         {

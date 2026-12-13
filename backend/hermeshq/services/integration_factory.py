@@ -266,6 +266,22 @@ def validate_draft(draft: IntegrationDraft) -> IntegrationDraftValidationRead:
                 IntegrationDraftCheckRead(level="error", code="python_compile_failed", message=str(exc), path=relative)
             )
 
+    health = root / "healthcheck.py"
+    if not health.is_file() or any(
+        marker in health.read_text(encoding="utf-8")
+        for marker in (
+            "Draft integration scaffold is reachable.",
+            "Example only: implement the connection test.",
+        )
+    ):
+        checks.append(
+            IntegrationDraftCheckRead(
+                level="error",
+                code="healthcheck_missing",
+                message="Implement test_connection before publishing.",
+                path="healthcheck.py",
+            )
+        )
     skill_md = root / "skill" / "SKILL.md"
     if skill_md.exists():
         checks.append(
@@ -402,7 +418,7 @@ def _empty_template_files(
         "healthcheck.py": (
             "from __future__ import annotations\n\n"
             "async def test_connection(config: dict, resolve_secret):\n"
-            '    return True, "Draft integration scaffold is reachable.", {"configured_fields": sorted(config.keys())}\n'
+            '    return False, "Example only: implement the connection test.", {"check": "scaffold"}\n'
         ),
         "actions.py": (
             "from __future__ import annotations\n\n"

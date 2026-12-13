@@ -47,13 +47,13 @@ fields:
   - name: tts_voice
     label: Piper voice
     kind: text
-    placeholder: es_MX-voice or en_US-voice
+    placeholder: es_MX-ald-medium or en_US-lessac-medium
 defaults:
   stt_enabled: "true"
   stt_model: small
   stt_language: es
   voice_locale: es
   tts_enabled: "true"
-  tts_voice: es_MX-voice
+  tts_voice: es_MX-ald-medium
 test_action: health
 env_map: {}

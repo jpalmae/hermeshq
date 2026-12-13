@@ -4,7 +4,6 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import { buildOidcLogoutUrl, performLogout, useMe, useUpdateMyPreferences } from "../../api/auth";
 import { UserAvatar } from "../UserAvatar";
 import { resolveAssetUrl, usePublicBranding } from "../../api/settings";
-import { useWebSocket } from "../../hooks/useWebSocket";
 import { useI18n } from "../../lib/i18n";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useUIStore } from "../../stores/uiStore";
@@ -37,8 +36,6 @@ export function AppShell() {
   const appName = branding?.app_name || "HermesHQ";
   const appShortName = branding?.app_short_name || appName;
   const appVersion = branding?.app_version || "";
-
-  useWebSocket();
 
   // Sync useMe data to session store (required for cookie-based auth)
   useEffect(() => {
@@ -226,9 +223,9 @@ export function AppShell() {
             <a
               href="/v2"
               className="panel-button-secondary w-full rounded-none flex items-center justify-center gap-3 !py-1 !px-3"
-              style={{ fontSize: 11, opacity: 0.7 }}
+              style={{ fontSize: 11, opacity: 0.9 }}
             >
-              ✨ V2 Preview
+              {t("nav.v2Interface")}
             </a>
           </>
         ) : (

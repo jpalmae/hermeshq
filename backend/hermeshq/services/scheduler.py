@@ -101,7 +101,7 @@ class SchedulerService:
                                     agent_id=schedule.agent_id,
                                     event_type="schedule.skipped_overlap",
                                     message=schedule.name,
-                                    details={"schedule_id": schedule.id},
+                                    details={"schedule_id": schedule.id, "fire_at": fire_at.isoformat()},
                                 )
                             )
                             continue

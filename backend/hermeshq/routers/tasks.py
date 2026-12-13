@@ -22,7 +22,7 @@ from hermeshq.models.user import User
 from hermeshq.schemas.task import TaskBoardUpdate, TaskCreate, TaskListRead, TaskQueueStateRead, TaskRead
 from hermeshq.services.metadata_cliente import metadata_cliente_segura
 from hermeshq.services.task_board import is_valid_board_column, next_board_order, runtime_status_to_board_column
-from hermeshq.services.task_visibility import task_visibility_clause, task_visible_to_user
+from hermeshq.services.task_visibility import execution_clause, task_visibility_clause, task_visible_to_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -41,7 +41,8 @@ async def list_tasks(
     statement = (
         select(Task)
         .options(defer(Task.messages_json), defer(Task.tool_calls))
-        .order_by(desc(Task.queued_at))
+        .where(execution_clause())
+        .order_by(desc(Task.queued_at), desc(Task.id))
         .limit(limit)
         .offset(offset)
     )

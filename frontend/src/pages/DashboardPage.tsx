@@ -126,6 +126,7 @@ function TaskAnalyticsPanel() {
 
   if (analyticsError) return <div className="panel-frame p-5 text-sm text-[var(--danger)]">{t("dashboard.metricsError")}</div>;
   if (!analytics) return null;
+  const rate = analytics.totals.success_rate;
 
   const days = Object.keys(analytics.time_series).sort();
   const maxDailyTotal = Math.max(
@@ -175,7 +176,7 @@ function TaskAnalyticsPanel() {
       </div>
 
       {/* Completion Metrics */}
-      <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border)] pt-3">
+      {analytics.totals.evaluated > 0 && <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border)] pt-3">
         <div className="text-center">
           <p className="panel-label">{t("dashboard.avgTime")}</p>
           <p className="mt-1 text-lg text-[var(--text-display)]">{analytics.completion_metrics.avg_seconds}{t("dashboard.seconds")}</p>
@@ -188,20 +189,20 @@ function TaskAnalyticsPanel() {
           <p className="panel-label">{t("dashboard.p95Time")}</p>
           <p className="mt-1 text-lg text-[var(--text-display)]">{analytics.completion_metrics.p95_seconds}{t("dashboard.seconds")}</p>
         </div>
-      </div>
+      </div>}
 
       {/* Success Rate */}
       <div className="mt-3 border-t border-[var(--border)] pt-3">
         <div className="flex items-center justify-between">
           <span className="panel-label">{t("dashboard.successRate")}</span>
-          <span className={`text-lg font-medium ${analytics.totals.success_rate >= 95 ? "text-[var(--success)]" : analytics.totals.success_rate >= 80 ? "text-[var(--warning)]" : "text-[var(--accent)]"}`}>
-            {analytics.totals.success_rate}%
+          <span className={`text-lg font-medium ${rate === null ? "" : rate >= 95 ? "text-[var(--success)]" : rate >= 80 ? "text-[var(--warning)]" : "text-[var(--accent)]"}`}>
+            {rate === null ? "—" : `${rate}%`}
           </span>
         </div>
         <div className="mt-1 h-2 rounded-full bg-[var(--border)]">
           <div
-            className={`h-full rounded-full ${analytics.totals.success_rate >= 95 ? "bg-[var(--success)]" : analytics.totals.success_rate >= 80 ? "bg-[var(--warning)]" : "bg-[var(--accent)]"}`}
-            style={{ width: `${analytics.totals.success_rate}%` }}
+            className={`h-full rounded-full ${(rate ?? 0) >= 95 ? "bg-[var(--success)]" : (rate ?? 0) >= 80 ? "bg-[var(--warning)]" : "bg-[var(--accent)]"}`}
+            style={{ width: `${rate ?? 0}%` }}
           />
         </div>
         <div className="mt-1 flex justify-between text-xs text-[var(--text-disabled)]">
@@ -245,7 +246,7 @@ export function DashboardPage() {
 
   return (
     <div className="dashboard-page space-y-8">
-      <section className="grid gap-6 xl:grid-cols-[0.7fr_1.3fr]">
+      <section className="grid gap-6 xl:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
         <div className="grid gap-6">
           <div className="dashboard-readout-card panel-frame p-4 md:p-5">
             <div>
@@ -318,7 +319,7 @@ export function DashboardPage() {
           </div>
         </div>
 
-        <section className="dashboard-map-card panel-frame p-6">
+        <section className="dashboard-map-card panel-frame min-w-0 overflow-x-auto p-6">
           <div className="flex items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
             <div>
               <p className="panel-label">{t("dashboard.agentMap")}</p>

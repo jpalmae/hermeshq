@@ -132,7 +132,11 @@ async def assign_ready(db: AsyncSession, max_per_tick: int, avisos: Avisos | Non
         return False
     creadas = False
     tareas = (
-        (await db.execute(select(BoardTask).where(BoardTask.id.in_(ids)).with_for_update(skip_locked=True)))
+        (
+            await db.execute(
+                select(BoardTask).where(BoardTask.id.in_(ids)).with_for_update(skip_locked=True, key_share=True)
+            )
+        )
         .scalars()
         .all()
     )

@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
+import { ScheduleHistory, SchedulePreview } from "../components/ScheduleDetails";
 
-import { useAgents } from "../../api/agents";
+import { useAgents, useAgentAction } from "../../api/agents";
 import {
   useApproveScheduledTask,
   useCreateScheduledTask,
@@ -9,6 +10,8 @@ import {
   useRunScheduledTaskNow,
   useScheduledTasks,
   useUpdateScheduledTask,
+  getScheduleActivity,
+  formatoParaGuardar,
 } from "../../api/scheduledTasks";
 import { describeCron, isValidCron } from "../../lib/cron";
 import { v2toast, extractErrorMessage } from "../toast";
@@ -25,12 +28,19 @@ interface EditingSchedule {
   name: string;
   cron_expression: string;
   prompt: string;
+  timezone: string;
+  output_format: string;
 }
 
 export function V2SchedulesPage() {
-  const { t } = useI18n();
+  const { t,locale } = useI18n();
+  const es=locale==="es";
+  const navigate=useNavigate();
+  const start=useAgentAction("start");
+  const [timezone,setTimezone]=useState("America/Santiago");
+  const [format,setFormat]=useState("");
   const { data: agents } = useAgents();
-  const { data: schedules } = useScheduledTasks();
+  const { data: schedules,isError,isLoading,refetch } = useScheduledTasks();
   const createScheduledTask = useCreateScheduledTask();
   const deleteScheduledTask = useDeleteScheduledTask();
   const updateScheduledTask = useUpdateScheduledTask();
@@ -40,6 +50,7 @@ export function V2SchedulesPage() {
   const [searchParams] = useSearchParams();
 
   const requestedAgentId = searchParams.get("agentId") ?? "";
+  const requestedSchedule = searchParams.get("schedule");
 
   const [scheduleAgentId, setScheduleAgentId] = useState("");
   const [scheduleName, setScheduleName] = useState("");
@@ -66,14 +77,14 @@ export function V2SchedulesPage() {
   );
 
   const visibleSchedules = useMemo(
-    () => (requestedAgentId ? schedulesWithAgent.filter((s) => s.agent_id === requestedAgentId) : schedulesWithAgent),
-    [requestedAgentId, schedulesWithAgent],
+    () => schedulesWithAgent.filter(s=>(!requestedAgentId|| s.agent_id===requestedAgentId) && (!requestedSchedule || s.id===requestedSchedule)),
+    [requestedAgentId,requestedSchedule, schedulesWithAgent],
   );
 
-  const cronPreview = useMemo(() => (isValidCron(cronExpression) ? describeCron(cronExpression, "en") : null), [cronExpression]);
+  const cronPreview = useMemo(() => (isValidCron(cronExpression) ? describeCron(cronExpression, locale) : null), [cronExpression,locale]);
   const editingCronPreview = useMemo(
-    () => (editing && isValidCron(editing.cron_expression) ? describeCron(editing.cron_expression, "en") : null),
-    [editing],
+    () => (editing && isValidCron(editing.cron_expression) ? describeCron(editing.cron_expression, locale) : null),
+    [editing,locale],
   );
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -89,10 +100,13 @@ export function V2SchedulesPage() {
         name: scheduleName,
         cron_expression: cronExpression,
         prompt: schedulePrompt,
+        timezone,
+        output_format:formatoParaGuardar(format),
         enabled: true,
       });
       setScheduleName("");
       setSchedulePrompt("");
+      setFormat("");
       v2toast.success(t("v2.scheduleCreated"));
     } catch (error) {
       setFormError(extractErrorMessage(error, t("v2.scheduleCreationFailed")));
@@ -110,6 +124,14 @@ export function V2SchedulesPage() {
 
   async function onToggleNotify(schedule: ScheduledTask) {
     try {
+      if (!schedule.notify_public_chat) {
+        const info = await getScheduleActivity(schedule.id);
+        if (!info.destinations.length) {
+          v2toast.error(es ? "El propietario no tiene un chat de destino activo." : "No active chat destination for the owner.");
+          return;
+        }
+        if (!window.confirm(`${es?"Activar avisos para":"Enable notifications for"} ${info.owner}: ${info.destinations.join(", ")}?`)) return;
+      }
       await updateScheduledTask.mutateAsync({ id: schedule.id, notify_public_chat: !schedule.notify_public_chat });
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.updateFailed")));
@@ -117,18 +139,21 @@ export function V2SchedulesPage() {
   }
 
   async function onApprove(schedule: ScheduledTask) {
-    const zone = schedule.timezone === "UTC" ? "UTC" : t("v2.chileTime");
+    const zone = schedule.timezone;
+    let info;
+    try { info=await getScheduleActivity(schedule.id); }
+    catch(e){v2toast.error(extractErrorMessage(e));return;}
     const confirmed = window.confirm(
       t("v2.approveConfirm", {
         name: schedule.name,
         cron: schedule.cron_expression,
         zone,
-        prompt: schedule.prompt,
+        prompt: `${schedule.prompt}\n\n${es?"Formato de salida":"Output format"} (v${schedule.definition_version ?? 1}): ${schedule.output_format || "—"}\n${es?"Propietario":"Owner"}: ${info.owner ?? "—"}\n${es?"Destino":"Destination"}: ${schedule.notify_public_chat ? info.destinations.join(", ") || "—" : t("v2.notifyOff")}`,
       }),
     );
     if (!confirmed) return;
     try {
-      await approveScheduledTask.mutateAsync(schedule);
+      await approveScheduledTask.mutateAsync({...schedule,destinations:info.destinations});
       v2toast.success(t("v2.scheduleEnabled"));
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.updateFailed")));
@@ -137,8 +162,15 @@ export function V2SchedulesPage() {
 
   async function onRunNow(schedule: ScheduledTask) {
     try {
-      await runNow.mutateAsync(schedule.id);
-      v2toast.success(t("v2.scheduleDispatched", { name: schedule.name }));
+      const agent = agents?.find(a=>a.id===schedule.agent_id);
+      if (!agent || agent.is_archived) throw new Error(t("v2.agentNotFound"));
+      if (agent.status !== "running") {
+        if (!window.confirm(es?"Agente detenido. ¿Iniciar y ejecutar ahora?":"Agent stopped. Start and run now?")) return;
+        await start.mutateAsync(agent.id);
+      }
+      const result = await runNow.mutateAsync(schedule.id);
+      v2toast.success(t("v2.queued"));
+      if (result.execution_task_id) navigate(`/v2/tasks?task=${result.execution_task_id}`);
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.runFailed")));
     }
@@ -156,6 +188,8 @@ export function V2SchedulesPage() {
         name: editing.name,
         cron_expression: editing.cron_expression,
         prompt: editing.prompt,
+        timezone:editing.timezone,
+        output_format:formatoParaGuardar(editing.output_format),
       });
       setEditing(null);
       v2toast.success(t("v2.scheduleUpdated"));
@@ -165,6 +199,7 @@ export function V2SchedulesPage() {
   }
 
   async function onDelete(schedule: ScheduledTask) {
+    if (!window.confirm(`${t("v2.delete")} ${schedule.name}?`)) return;
     try {
       await deleteScheduledTask.mutateAsync(schedule.id);
       v2toast.success(t("v2.scheduleDeleted", { name: schedule.name }));
@@ -178,6 +213,7 @@ export function V2SchedulesPage() {
       <div className="v2-page-header">
         <div>
           <h1 className="v2-page-title">{t("v2.schedules")}</h1>
+          {(requestedSchedule || requestedAgentId) && <button className="v2-btn" onClick={()=>navigate("/v2/schedules")}>{es?"Ver todas":"View all"}</button>}
           <p className="v2-page-subtitle">{visibleSchedules.length} {t("v2.recurringTasks")}</p>
         </div>
       </div>
@@ -189,8 +225,8 @@ export function V2SchedulesPage() {
           </div>
           <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="v2-field">
-              <label className="v2-field-label">{t("v2.agentField")}</label>
-              <select className="v2-select" value={scheduleAgentId} onChange={(e) => setScheduleAgentId(e.target.value)}>
+              <label htmlFor="schedule-agent" className="v2-field-label">{t("v2.agentField")}</label>
+              <select id="schedule-agent" className="v2-select" value={scheduleAgentId} onChange={(e) => setScheduleAgentId(e.target.value)}>
                 <option value="">{t("v2.selectAgent")}</option>
                 {(agents ?? []).map((agent) => (
                   <option key={agent.id} value={agent.id}>{agentLabel(agent)}</option>
@@ -198,12 +234,12 @@ export function V2SchedulesPage() {
               </select>
             </div>
             <div className="v2-field">
-              <label className="v2-field-label">{t("v2.name")}</label>
-              <input className="v2-input" value={scheduleName} onChange={(e) => setScheduleName(e.target.value)} required placeholder={t("v2.dailyNewsSummary")} />
+              <label htmlFor="schedule-name" className="v2-field-label">{t("v2.name")}</label>
+              <input id="schedule-name" className="v2-input" value={scheduleName} onChange={(e) => setScheduleName(e.target.value)} required placeholder={t("v2.dailyNewsSummary")} />
             </div>
             <div className="v2-field">
-              <label className="v2-field-label">{t("v2.cronExpression")}</label>
-              <input className="v2-input v2-mono" value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} required />
+              <label htmlFor="schedule-cron" className="v2-field-label">{t("v2.cronExpression")}</label>
+              <input id="schedule-cron" className="v2-input v2-mono" value={cronExpression} onChange={(e) => setCronExpression(e.target.value)} required />
               {cronPreview ? (
                 <span className="v2-field-hint" style={{ color: "var(--v2-success)" }}>{cronPreview}</span>
               ) : cronExpression.trim() ? (
@@ -211,14 +247,15 @@ export function V2SchedulesPage() {
               ) : (
                 <span className="v2-field-hint">{t("v2.cronPlaceholder")}</span>
               )}
-              <span className="v2-field-hint">{t("v2.chileTime")}</span>
+              <SchedulePreview cron={cronExpression} zone={timezone} onChange={setTimezone}/>
             </div>
             <div className="v2-field">
-              <label className="v2-field-label">{t("v2.prompt")}</label>
-              <textarea className="v2-textarea" rows={5} value={schedulePrompt} onChange={(e) => setSchedulePrompt(e.target.value)} required placeholder={t("v2.whatShouldAgentDoEach")} />
+              <label htmlFor="schedule-prompt" className="v2-field-label">{t("v2.prompt")}</label>
+              <textarea id="schedule-prompt" className="v2-textarea" rows={5} value={schedulePrompt} onChange={(e) => setSchedulePrompt(e.target.value)} required placeholder={t("v2.whatShouldAgentDoEach")} />
             </div>
+            <label>{es?"Formato de salida":"Output format"}<textarea className="v2-textarea" value={format} onChange={e=>setFormat(e.target.value)} maxLength={4000}/></label>
             {formError ? <p className="v2-field-error">{formError}</p> : null}
-            <button type="submit" className="v2-btn v2-btn-primary" disabled={createScheduledTask.isPending}>
+            <button type="submit" className="v2-btn v2-btn-primary" disabled={createScheduledTask.isPending || !scheduleAgentId}>
               {createScheduledTask.isPending ? t("v2.creating") : t("v2.createSchedule")}
             </button>
           </div>
@@ -229,7 +266,7 @@ export function V2SchedulesPage() {
             <h2 className="v2-card-title">{t("v2.activeSchedules")}</h2>
           </div>
           <div>
-            {visibleSchedules.length === 0 ? (
+            {isError ? <button onClick={()=>void refetch()}>{t("v2.retry")}</button> : isLoading ? t("v2.loading") : visibleSchedules.length === 0 ? (
               <div className="v2-empty">
                 <p className="v2-empty-title">{t("v2.noSchedulesYet")}</p>
                 <p className="v2-empty-text">{t("v2.recurringRunAutomatically")}</p>
@@ -251,6 +288,8 @@ export function V2SchedulesPage() {
                       <div className="v2-field">
                         <label className="v2-field-label">{t("v2.prompt")}</label>
                         <textarea className="v2-textarea" rows={4} value={editing.prompt} onChange={(e) => setEditing({ ...editing, prompt: e.target.value })} />
+                        <SchedulePreview cron={editing.cron_expression} zone={editing.timezone} onChange={zone=>setEditing({...editing,timezone:zone})}/>
+                        <label>{es?"Formato de salida":"Output format"}<textarea className="v2-textarea" value={editing.output_format} onChange={e=>setEditing({...editing,output_format:e.target.value})} maxLength={4000}/></label>
                       </div>
                       <div style={{ display: "flex", gap: 8 }}>
                         <button className="v2-btn v2-btn-primary" onClick={() => void onSaveEdit()} disabled={updateScheduledTask.isPending}>{t("v2.save")}</button>
@@ -276,8 +315,8 @@ export function V2SchedulesPage() {
                         </div>
                         <div className="v2-mono" style={{ marginTop: 6, fontSize: 12, color: "var(--v2-text-secondary)" }}>
                           {schedule.cron_expression}
-                          <span style={{ color: "var(--v2-success)", marginLeft: 8 }}>{describeCron(schedule.cron_expression, "en")}</span>
-                          <span style={{ marginLeft: 8 }}>{schedule.timezone === "UTC" ? "UTC" : t("v2.chileTime")}</span>
+                          <span style={{ color: "var(--v2-success)", marginLeft: 8 }}>{describeCron(schedule.cron_expression, locale)}</span>
+                          <span style={{ marginLeft: 8 }}>{schedule.timezone}</span>
                         </div>
                         <p
                           style={{
@@ -291,12 +330,14 @@ export function V2SchedulesPage() {
                         >
                           {schedule.prompt}
                         </p>
+                        {schedule.output_format && <pre style={{whiteSpace:"pre-wrap"}}>{es?"Formato":"Format"} v{schedule.definition_version}: {schedule.output_format}</pre>}
+                        <ScheduleHistory id={schedule.id}/>
                         {schedule.approval_status === "pending" && schedule.created_by_agent_id ? (
                           <p className="v2-field-hint">{t("v2.requestedByAgent")}</p>
                         ) : null}
                         <div className="v2-mono" style={{ marginTop: 8, fontSize: 11, color: "var(--v2-text-muted)" }}>
                           {schedule.agent ? agentLabel(schedule.agent) : schedule.agent_id.slice(0, 8)}
-                          {schedule.next_run ? ` · ${t("v2.next")} ${new Date(schedule.next_run).toLocaleString()}` : ""}
+                          {schedule.enabled && schedule.next_run ? ` · ${t("v2.next")} ${new Date(schedule.next_run).toLocaleString(locale)} (${Intl.DateTimeFormat().resolvedOptions().timeZone})` : ""}
                         </div>
                       </div>
                       <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
@@ -309,7 +350,7 @@ export function V2SchedulesPage() {
                         <button
                           className="v2-btn v2-btn-secondary"
                           style={{ padding: "5px 12px", fontSize: 12 }}
-                          onClick={() => setEditing({ id: schedule.id, name: schedule.name, cron_expression: schedule.cron_expression, prompt: schedule.prompt })}
+                          onClick={() => setEditing({ id: schedule.id, name: schedule.name, cron_expression: schedule.cron_expression, prompt: schedule.prompt, timezone:schedule.timezone, output_format:schedule.output_format ?? "" })}
                         >
                           {t("v2.edit")}
                         </button>

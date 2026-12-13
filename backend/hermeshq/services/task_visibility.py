@@ -2,10 +2,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, func, or_
 
 from hermeshq.core.events import EventAudience
 from hermeshq.models.task import Task
+
+
+def execution_clause():
+    return ~and_(
+        func.coalesce(Task.metadata_json["source"].as_string(), "") == "desktop",
+        func.coalesce(Task.metadata_json["platform"].as_string(), "") == "hermeshq",
+        Task.metadata_json["device_id"].as_string().is_(None),
+    )
 
 
 def task_thread_user_id(task: Any) -> str | None:

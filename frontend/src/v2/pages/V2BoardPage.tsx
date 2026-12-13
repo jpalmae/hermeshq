@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { useAgents } from "../../api/agents";
 import { useUsers } from "../../api/users";
+import { apiClient } from "../../api/client";
+import { useSessionStore } from "../../stores/sessionStore";
 import {
   useBoardChannels,
   useBoardTaskAction,
@@ -46,10 +48,13 @@ function statusTone(status: string): "success" | "warning" | "error" | "neutral"
 }
 
 export function V2BoardPage() {
-  const { t } = useI18n();
-  const { data: channels, isLoading } = useBoardChannels();
+  const { t, locale } = useI18n();
+  const es = locale === "es";
+  const me = useSessionStore((s) => s.user);
+  const admin = me?.role === "admin";
+  const { data: channels, isLoading, isError, refetch } = useBoardChannels();
   const { data: agents } = useAgents();
-  const { data: users } = useUsers();
+  const { data: users } = useUsers(admin);
   const createChannel = useCreateBoardChannel();
   const deleteChannel = useDeleteBoardChannel();
   const createTask = useCreateBoardTask();
@@ -63,6 +68,9 @@ export function V2BoardPage() {
   const [newChannelName, setNewChannelName] = useState("");
   const [newChannelDescription, setNewChannelDescription] = useState("");
   const [newChannelAgents, setNewChannelAgents] = useState<string[]>([]);
+  const [newChannelUsers, setNewChannelUsers] = useState<string[]>([]);
+  const [editingMembers, setEditingMembers] = useState(false);
+  const [savingMembers, setSavingMembers] = useState(false);
   const [showNewChannel, setShowNewChannel] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskBody, setNewTaskBody] = useState("");
@@ -70,14 +78,19 @@ export function V2BoardPage() {
   const [newTaskDepends, setNewTaskDepends] = useState("");
   const [limite, setLimite] = useState(PAGE_SIZE);
   const [comment, setComment] = useState("");
-  const events = useRealtimeStore((state) => state.events);
+  const boardEvent = useRealtimeStore((state) => state.events.find(event=>event.type==="board.updated"));
 
   useEffect(() => {
-    const latest = events[0];
-    if (latest?.type === "board.updated") {
-      queryClient.invalidateQueries({ queryKey: ["board"] });
-    }
-  }, [events, queryClient]);
+    if (!boardEvent) return;
+    const refresh = window.setTimeout(()=>{
+      void queryClient.invalidateQueries({ queryKey: ["board", "channels"] });
+      if (!boardEvent.channel_id || boardEvent.channel_id === channelId) {
+        void queryClient.invalidateQueries({ queryKey: ["board", "tasks",channelId] });
+        if (taskId) void queryClient.invalidateQueries({ queryKey: ["board","task",taskId] });
+      }
+    }, 450);
+    return ()=>window.clearTimeout(refresh);
+  }, [boardEvent, queryClient, channelId, taskId]);
 
   const { data: tasksPage } = useBoardTasks(channelId || null, estado || undefined, limite);
   const { data: detail } = useBoardTaskDetail(taskId);
@@ -86,10 +99,14 @@ export function V2BoardPage() {
   const userMap = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users]);
 
   useEffect(() => {
-    if (!channelId && channels?.length) setChannelId(channels[0].id);
+    if (channels && !channels.some((c) => c.id === channelId)) {
+      setChannelId(channels[0]?.id ?? "");
+      setTaskId(null);
+    }
   }, [channels, channelId]);
 
   const channel = channels?.find((c) => c.id === channelId) ?? null;
+  const canManageTask = admin || (!!me && detail?.created_by_user_id === me.id);
   const tasks = useMemo(() => tasksPage?.items ?? [], [tasksPage]);
   const tasksByStatus = useMemo(() => {
     const map = new Map<string, typeof tasks>();
@@ -114,18 +131,40 @@ export function V2BoardPage() {
   async function onCreateChannel(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
-      await createChannel.mutateAsync({
-        name: newChannelName,
-        description: newChannelDescription || undefined,
-        agent_ids: newChannelAgents,
-      });
-      v2toast.success(t("v2.boardChannelCreated"));
+      if (editingMembers && channel) {
+        setSavingMembers(true);
+        if (channel.agent_ids.join() !== newChannelAgents.join()) {
+          await apiClient.put(`/board/channels/${channel.id}/agents`, { ids: newChannelAgents });
+        }
+        if (channel.user_ids.join() !== newChannelUsers.join()) {
+          await apiClient.put(`/board/channels/${channel.id}/users`, { ids: newChannelUsers });
+        }
+        v2toast.success(es ? "Miembros actualizados" : "Members updated");
+      } else {
+        const created = await createChannel.mutateAsync({
+          name: newChannelName,
+          description: newChannelDescription || undefined,
+          agent_ids: newChannelAgents,
+          ...(newChannelUsers.length ? { user_ids: newChannelUsers } : {}),
+        });
+        if (created.id) {
+          setChannelId(created.id);
+          setTaskId(null);
+          setEstado("");
+        }
+        v2toast.success(t("v2.boardChannelCreated"));
+      }
+      setEditingMembers(false);
+      setNewChannelUsers([]);
       setNewChannelName("");
       setNewChannelDescription("");
       setNewChannelAgents([]);
       setShowNewChannel(false);
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.boardChannelCreateFailed")));
+    } finally {
+      if (editingMembers) await queryClient.invalidateQueries({ queryKey: ["board", "channels"] });
+      setSavingMembers(false);
     }
   }
 
@@ -213,11 +252,13 @@ export function V2BoardPage() {
             ))}
           </div>
         </section>
-      ) : !channels?.length ? (
+      ) : isError ? (
+        <button className="v2-btn" onClick={() => void refetch()}>{t("v2.retry")}</button>
+      ) : !channels?.length && !admin ? (
         <section className="v2-card">
           <div className="v2-empty">
             <p className="v2-empty-title">{t("v2.boardNoChannels")}</p>
-            <p className="v2-empty-text">{t("v2.boardNoChannelsHint")}</p>
+            <p className="v2-empty-text">{es ? "Pide al administrador que te invite a un canal." : "Ask an administrator to invite you to a channel."}</p>
           </div>
         </section>
       ) : (
@@ -225,15 +266,22 @@ export function V2BoardPage() {
           <section className="v2-card" style={{ marginBottom: 16 }}>
             <div className="v2-card-header">
               <h2 className="v2-card-title">{t("v2.boardChannels")}</h2>
-              <button
+              {admin && <button
                 className="v2-btn v2-btn-secondary"
                 style={{ padding: "4px 12px", fontSize: 12.5 }}
-                onClick={() => setShowNewChannel((v) => !v)}
+                disabled={savingMembers}
+                onClick={() => {
+                  setEditingMembers(false);
+                  setNewChannelAgents([]);
+                  setNewChannelUsers([]);
+                  setShowNewChannel((v) => !v);
+                }}
               >
                 {showNewChannel ? t("v2.cancel") : t("v2.boardNewChannel")}
-              </button>
+              </button>}
             </div>
             <div className="v2-card-body" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {!channels?.length && <div><p className="v2-empty-title">{t("v2.boardNoChannels")}</p><p>{t("v2.boardNoChannelsHint")}</p></div>}
               {(channels ?? []).map((c) => (
                 <button
                   key={c.id}
@@ -242,6 +290,8 @@ export function V2BoardPage() {
                   onClick={() => {
                     setChannelId(c.id);
                     setTaskId(null);
+                    setShowNewChannel(false);
+                    setEditingMembers(false);
                   }}
                 >
                   {c.name}
@@ -281,27 +331,35 @@ export function V2BoardPage() {
                     {t("v2.boardStoppedMembers", { names: stoppedMembers.map((a) => a.name).join(", ") })}
                   </div>
                 )}
-                <button
+                {admin && !showNewChannel && <button className="v2-btn v2-btn-secondary" style={{ alignSelf: "flex-start" }} onClick={() => {
+                  setNewChannelUsers(channel.user_ids);
+                  setNewChannelAgents(channel.agent_ids);
+                  setEditingMembers(true);
+                  setShowNewChannel(true);
+                }}>{es ? "Gestionar miembros" : "Manage members"}</button>}
+                {admin && <button
                   className="v2-btn v2-btn-secondary"
                   style={{ alignSelf: "flex-start", padding: "4px 12px", fontSize: 12.5, color: "var(--v2-error)" }}
                   onClick={onDeleteChannel}
                 >
                   {t("v2.boardDeleteChannel")}
-                </button>
+                </button>}
               </div>
             )}
           </section>
 
-          {showNewChannel && (
+          {admin && showNewChannel && (
             <form className="v2-card" style={{ marginBottom: 16 }} onSubmit={onCreateChannel}>
               <div className="v2-card-header">
-                <h2 className="v2-card-title">{t("v2.boardNewChannelTitle")}</h2>
+                <h2 className="v2-card-title">{editingMembers ? channel?.name : t("v2.boardNewChannelTitle")}</h2>
               </div>
               <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div className="v2-field">
-                  <label className="v2-field-label">{t("v2.boardChannelName")}</label>
+                {!editingMembers && <><div className="v2-field">
+                  <label htmlFor="board-name" className="v2-field-label">{t("v2.boardChannelName")}</label>
                   <input
+                    id="board-name"
                     className="v2-input"
+                    aria-label={t("v2.boardChannelName")}
                     value={newChannelName}
                     onChange={(e) => setNewChannelName(e.target.value)}
                     required
@@ -309,18 +367,21 @@ export function V2BoardPage() {
                   />
                 </div>
                 <div className="v2-field">
-                  <label className="v2-field-label">{t("v2.boardChannelDescription")}</label>
+                  <label htmlFor="board-description" className="v2-field-label">{t("v2.boardChannelDescription")}</label>
                   <textarea
+                    id="board-description"
                     className="v2-input"
                     style={{ minHeight: 60 }}
                     value={newChannelDescription}
                     onChange={(e) => setNewChannelDescription(e.target.value)}
                     maxLength={4000}
                   />
-                </div>
+                </div></>}
                 <div className="v2-field">
-                  <label className="v2-field-label">{t("v2.boardChannelAgents")}</label>
+                  <label htmlFor="board-agents" className="v2-field-label">{t("v2.boardChannelAgents")}</label>
                   <select
+                    id="board-agents"
+                    aria-label={t("v2.boardChannelAgents")}
                     className="v2-select"
                     multiple
                     size={Math.min(6, Math.max(3, agentesParaNuevoCanal.length))}
@@ -336,14 +397,23 @@ export function V2BoardPage() {
                     ))}
                   </select>
                 </div>
-                <button className="v2-btn v2-btn-primary" style={{ alignSelf: "flex-start" }} disabled={createChannel.isPending}>
-                  {t("v2.boardCreateChannel")}
+                <fieldset>
+                  <legend className="v2-field-label">{es ? "Personas invitadas" : "Invited people"}</legend>
+                  {users?.filter((u) => u.role !== "admin").map((u) => (
+                    <label key={u.id} style={{ display: "block" }}>
+                      <input type="checkbox" checked={newChannelUsers.includes(u.id)} onChange={(e) => setNewChannelUsers(e.target.checked ? [...newChannelUsers, u.id] : newChannelUsers.filter((id) => id !== u.id))} />
+                      {" "}{u.display_name} (@{u.username})
+                    </label>
+                  ))}
+                </fieldset>
+                <button className="v2-btn v2-btn-primary" style={{ alignSelf: "flex-start" }} disabled={createChannel.isPending || savingMembers || !users}>
+                  {editingMembers ? (es ? "Guardar miembros" : "Save members") : t("v2.boardCreateChannel")}
                 </button>
               </div>
             </form>
           )}
 
-          <div className="v2-grid-2" style={{ alignItems: "start" }}>
+          {channel && <div className="v2-grid-2" style={{ alignItems: "start" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <form className="v2-card" onSubmit={onCreateTask}>
                 <div className="v2-card-header">
@@ -351,8 +421,9 @@ export function V2BoardPage() {
                 </div>
                 <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                   <div className="v2-field">
-                    <label className="v2-field-label">{t("v2.boardTaskTitle")}</label>
+                    <label htmlFor="board-task-name" className="v2-field-label">{t("v2.boardTaskTitle")}</label>
                     <input
+                      id="board-task-name"
                       className="v2-input"
                       value={newTaskTitle}
                       onChange={(e) => setNewTaskTitle(e.target.value)}
@@ -361,8 +432,9 @@ export function V2BoardPage() {
                     />
                   </div>
                   <div className="v2-field">
-                    <label className="v2-field-label">{t("v2.boardTaskBody")}</label>
+                    <label htmlFor="board-task-body" className="v2-field-label">{t("v2.boardTaskBody")}</label>
                     <textarea
+                      id="board-task-body"
                       className="v2-input"
                       style={{ minHeight: 60 }}
                       value={newTaskBody}
@@ -372,8 +444,9 @@ export function V2BoardPage() {
                   </div>
                   <div style={{ display: "flex", gap: 12 }}>
                     <div className="v2-field" style={{ flex: 1 }}>
-                      <label className="v2-field-label">{t("v2.boardPriority")}</label>
+                      <label htmlFor="board-priority" className="v2-field-label">{t("v2.boardPriority")}</label>
                       <input
+                        id="board-priority"
                         className="v2-input"
                         type="number"
                         min={0}
@@ -383,8 +456,9 @@ export function V2BoardPage() {
                       />
                     </div>
                     <div className="v2-field" style={{ flex: 2 }}>
-                      <label className="v2-field-label">{t("v2.boardDependsOn")}</label>
+                      <label htmlFor="board-depends" className="v2-field-label">{t("v2.boardDependsOn")}</label>
                       <input
+                        id="board-depends"
                         className="v2-input"
                         placeholder="1, 3"
                         value={newTaskDepends}
@@ -547,7 +621,7 @@ export function V2BoardPage() {
                       ))}
                     </div>
                   </div>
-                  {detail.status === "blocked" && (
+                  {canManageTask && detail.status === "blocked" && (
                     <button
                       className="v2-btn v2-btn-primary"
                       style={{ alignSelf: "flex-start" }}
@@ -557,7 +631,7 @@ export function V2BoardPage() {
                       {t("v2.boardUnblock")}
                     </button>
                   )}
-                  {["ready", "assigned", "in_progress", "blocked"].includes(detail.status) && (
+                  {canManageTask && ["ready", "assigned", "in_progress", "blocked"].includes(detail.status) && (
                     <button
                       className="v2-btn v2-btn-secondary"
                       style={{ alignSelf: "flex-start", color: "var(--v2-error)" }}
@@ -567,7 +641,7 @@ export function V2BoardPage() {
                       {t("v2.boardCancel")}
                     </button>
                   )}
-                  {detail.status === "failed" && (
+                  {canManageTask && detail.status === "failed" && (
                     <button
                       className="v2-btn v2-btn-primary"
                       style={{ alignSelf: "flex-start" }}
@@ -580,8 +654,9 @@ export function V2BoardPage() {
                   {!["done", "failed", "cancelled"].includes(detail.status) && (
                     <form onSubmit={onComment}>
                       <div className="v2-field">
-                        <label className="v2-field-label">{t("v2.boardComment")}</label>
+                        <label htmlFor="board-comment" className="v2-field-label">{t("v2.boardComment")}</label>
                         <textarea
+                          id="board-comment"
                           className="v2-input"
                           style={{ minHeight: 48 }}
                           value={comment}
@@ -605,7 +680,7 @@ export function V2BoardPage() {
                 </div>
               )}
             </section>
-          </div>
+          </div>}
         </>
       )}
     </div>

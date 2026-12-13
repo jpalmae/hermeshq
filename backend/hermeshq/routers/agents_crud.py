@@ -387,6 +387,38 @@ async def update_agent(
 # ------------------------------------------------------------------
 
 
+@router.post("/{agent_id}/restore", response_model=AgentRead)
+async def restore_agent(
+    agent_id: str,
+    request: Request,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+) -> AgentRead:
+    agent = await db.get(Agent, agent_id, with_for_update=True)
+    if not agent:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    if not agent.is_archived:
+        raise HTTPException(status_code=409, detail="Agent is not archived")
+    agent.is_archived = False
+    agent.archived_at = None
+    agent.archive_reason = None
+    agent.status = "stopped"
+    db.add(ActivityLog(agent_id=agent.id, event_type="agent.restored", message=f"{agent.name} restored"))
+    await record_audit(
+        db,
+        action="agent.restore",
+        target_type="agent",
+        target_id=agent_id,
+        target_name=agent.name,
+        actor_id=current_user.id,
+        actor_username=current_user.username,
+        actor_role=current_user.role,
+        ip_address=extract_ip(request),
+    )
+    await db.commit()
+    return await get_agent(agent_id, request, current_user, db)
+
+
 @router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_agent(
     agent_id: str,

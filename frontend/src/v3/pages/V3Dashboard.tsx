@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
+import { StreamContext } from "../../hooks/useWebSocket";
 
 import { useAgents } from "../../api/agents";
 import { useTasks } from "../../api/tasks";
@@ -26,6 +27,7 @@ export function V3Dashboard() {
   const { data: agents, isLoading } = useAgents();
   const { data: tasks } = useTasks();
   const events = useRealtimeStore((state) => state.events);
+  const stream = useContext(StreamContext);
 
   const running = (agents ?? []).filter((a) => a.status === "running").length;
   const errored = (agents ?? []).filter((a) => a.status === "error").length;
@@ -159,7 +161,7 @@ export function V3Dashboard() {
           <div className="v3-panel-header">
             <span className="v3-panel-title">Live activity</span>
             <span style={{ fontFamily: "var(--v3-font-mono)", fontSize: 10, color: "var(--v3-success)" }}>
-              ● stream
+              ● {stream}
             </span>
           </div>
           <div className="v3-feed">

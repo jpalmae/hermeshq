@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useEffect, useRef, useState } from "react";
+import { queryClient } from "../lib/queryClient";
 
 import { resolveWsRoot } from "../lib/apiBase";
 import { useRealtimeStore } from "../stores/realtimeStore";
@@ -13,6 +14,8 @@ export type ConnectionState =
   | "connected"
   | "disconnected"
   | "reconnecting";
+
+export const StreamContext = createContext<ConnectionState>("disconnected");
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -181,6 +184,12 @@ export function useWebSocket() {
 
     // ------ open ------
     ws.onopen = () => {
+      if (socketRef.current !== ws) return;
+      if (backoffIndexRef.current) {
+        for (const key of ["tasks", "board", "agents", "dashboard", "logs"]) {
+          void queryClient.invalidateQueries({queryKey:[key]});
+        }
+      }
       // Reset back-off on successful connection.
       backoffIndexRef.current = 0;
       setConnectionState("connected");
@@ -191,6 +200,7 @@ export function useWebSocket() {
 
     // ------ message ------
     ws.onmessage = (event) => {
+      if (socketRef.current !== ws) return;
       // Any inbound message proves the connection is alive.
       acknowledgeHeartbeat();
 
@@ -203,6 +213,7 @@ export function useWebSocket() {
         }
 
         pushEvent(data);
+        if (data.type?.startsWith("agent.")) void queryClient.invalidateQueries({queryKey:["agents"]});
       } catch {
         // Ignore malformed event payloads.
       }
@@ -210,6 +221,7 @@ export function useWebSocket() {
 
     // ------ close ------
     ws.onclose = () => {
+      if (socketRef.current !== ws) return;
       stopHeartbeat();
 
       if (intentionalCloseRef.current) {
@@ -234,6 +246,7 @@ export function useWebSocket() {
   // Effect – connect when we have a token; clean up on unmount / token change.
   // -----------------------------------------------------------------------
   useEffect(() => {
+    intentionalCloseRef.current = false;
     connect();
 
     return () => {

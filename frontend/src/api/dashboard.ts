@@ -68,7 +68,10 @@ export interface TaskAnalytics {
   totals: {
     total: number;
     failed: number;
-    success_rate: number;
+    success_rate: number | null;
+    evaluated: number;
+    partial: number;
+    cancelled: number;
   };
   top_failing_agents: Array<{
     agent_id: string;
@@ -90,4 +93,3 @@ export function useTaskAnalytics(days: number = 14) {
     refetchInterval: 30_000,
   });
 }
-

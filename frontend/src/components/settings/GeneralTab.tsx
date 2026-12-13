@@ -39,7 +39,8 @@ export default function GeneralTab({
   restoreInstanceBackup,
   queryClient,
 }: GeneralTabProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const es = locale === "es";
 
   /* ───── branding state ───── */
   const [appName, setAppName] = useState("");
@@ -55,7 +56,8 @@ export default function GeneralTab({
   const [backupIncludeMessagingSessions, setBackupIncludeMessagingSessions] = useState(false);
   const [backupImportFile, setBackupImportFile] = useState<File | null>(null);
   const [backupImportPassphrase, setBackupImportPassphrase] = useState("");
-  const [backupRestoreMode, setBackupRestoreMode] = useState<"replace" | "merge">("replace");
+  const [backupRestoreMode, setBackupRestoreMode] = useState<"replace" | "merge">("merge");
+  const legacy=validateInstanceBackup.data?.summary?.schema_version==="2026.04.28.1";
   const [activeRestoreJobId, setActiveRestoreJobId] = useState<string | null>(null);
   const [lastBackupFilename, setLastBackupFilename] = useState<string | null>(null);
   const [lastBackupDownloadUrl, setLastBackupDownloadUrl] = useState<string | null>(null);
@@ -89,6 +91,13 @@ export default function GeneralTab({
       queryClient.invalidateQueries({ queryKey: ["settings"] }),
       queryClient.invalidateQueries({ queryKey: ["branding", "public"] }),
       queryClient.invalidateQueries({ queryKey: ["agents"] }),
+      queryClient.invalidateQueries({ queryKey: ["board"] }),
+      queryClient.invalidateQueries({ queryKey: ["tasks"] }),
+      queryClient.invalidateQueries({ queryKey: ["task"] }),
+      queryClient.invalidateQueries({ queryKey: ["scheduled-tasks"] }),
+      queryClient.invalidateQueries({ queryKey: ["effective-permissions"] }),
+      queryClient.invalidateQueries({ queryKey: ["permission-policies"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
       queryClient.invalidateQueries({ queryKey: ["users"] }),
       queryClient.invalidateQueries({ queryKey: ["secrets"] }),
       queryClient.invalidateQueries({ queryKey: ["providers"] }),
@@ -151,15 +160,17 @@ export default function GeneralTab({
 
   async function runBackupValidation() {
     if (!backupImportFile) { window.alert("Select a backup file first."); return; }
-    await validateInstanceBackup.mutateAsync({ file: backupImportFile, passphrase: backupImportPassphrase || undefined });
+    validateInstanceBackup.mutate({ file: backupImportFile, passphrase: backupImportPassphrase || undefined },{
+      onSuccess: data=>{if(data.summary?.schema_version==="2026.04.28.1") setBackupRestoreMode("merge");},
+    });
   }
 
   async function runBackupRestore() {
     if (!backupImportFile) { window.alert("Select a backup file first."); return; }
     const confirmed = window.confirm(
       backupRestoreMode === "replace"
-        ? "Replace the current instance state with this backup?"
-        : "Merge this backup into the current instance state?",
+        ? es ? "¿Reemplazar los datos actuales con esta copia? Se perderá el historial que la copia no incluya." : "Replace current data with this backup? Any history missing from this backup will be lost."
+        : es ? "¿Combinar esta copia con los datos actuales?" : "Merge this backup into the current instance state?",
     );
     if (!confirmed) return;
     try {
@@ -285,67 +296,68 @@ export default function GeneralTab({
     {/* ── Backup / Restore ── */}
     <section className="mt-6 grid gap-6 xl:grid-cols-2">
       <section className="panel-frame p-6">
-        <p className="panel-label">Backup</p>
-        <h2 className="mt-2 text-2xl text-[var(--text-display)]">Create instance backup</h2>
+        <p className="panel-label">{es?"Copia portátil":"Portable backup"}</p>
+        <h2 className="mt-2 text-2xl text-[var(--text-display)]">{es?"Crear copia de la instancia":"Create instance backup"}</h2>
         <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">
-          Export the operational state of this HermesHQ instance into a portable archive. Secrets are encrypted with the passphrase you provide here.
+          {es ? "Exportación portátil de agentes, políticas, canales, tablero y archivos. El historial es opcional. No incluye cuentas externas conectadas, dispositivos, historial de avisos, auditoría ni aprobaciones pendientes. Solo la bóveda se cifra con la frase de paso." : "Portable export of agents, policies, channels, board and workspaces. History is optional. Excludes external account sessions, enrolled devices, notification history, audit and pending approvals. Only the vault is encrypted with the passphrase."}
         </p>
         <div className="mt-6 space-y-4">
           <label className="panel-field">
-            <span className="panel-label">Backup passphrase</span>
-            <input type="password" value={backupPassphrase} onChange={(e) => setBackupPassphrase(e.target.value)} placeholder="Required to encrypt secrets" />
+            <span className="panel-label">{es?"Frase de paso de la copia":"Backup passphrase"}</span>
+            <input type="password" value={backupPassphrase} onChange={(e) => setBackupPassphrase(e.target.value)} placeholder={es?"Mínimo 8 caracteres":"At least 8 characters"} />
           </label>
-          <label className="panel-field">
-            <span className="panel-label">Optional history</span>
+          <fieldset className="panel-field">
+            <legend className="panel-label">{es?"Historial opcional":"Optional history"}</legend>
             <div className="backup-option-list">
-              <label className="backup-option"><input type="checkbox" checked={backupIncludeActivityLogs} onChange={(e) => setBackupIncludeActivityLogs(e.target.checked)} /><span className="backup-option-copy">Include activity logs</span></label>
-              <label className="backup-option"><input type="checkbox" checked={backupIncludeTaskHistory} onChange={(e) => setBackupIncludeTaskHistory(e.target.checked)} /><span className="backup-option-copy">Include task, conversation and inter-agent message history</span></label>
-              <label className="backup-option"><input type="checkbox" checked={backupIncludeTerminalSessions} onChange={(e) => setBackupIncludeTerminalSessions(e.target.checked)} /><span className="backup-option-copy">Include terminal transcripts</span></label>
-              <label className="backup-option"><input type="checkbox" checked={backupIncludeMessagingSessions} onChange={(e) => setBackupIncludeMessagingSessions(e.target.checked)} /><span className="backup-option-copy">Include messaging session stores</span></label>
+              <label className="backup-option"><input type="checkbox" checked={backupIncludeActivityLogs} onChange={(e) => setBackupIncludeActivityLogs(e.target.checked)} /><span className="backup-option-copy">{es?"Registro de actividad":"Include activity logs"}</span></label>
+              <label className="backup-option"><input type="checkbox" checked={backupIncludeTaskHistory} onChange={(e) => setBackupIncludeTaskHistory(e.target.checked)} /><span className="backup-option-copy">{es?"Ejecuciones, conversaciones y mensajes entre agentes":"Include task, conversation and inter-agent message history"}</span></label>
+              <label className="backup-option"><input type="checkbox" checked={backupIncludeTerminalSessions} onChange={(e) => setBackupIncludeTerminalSessions(e.target.checked)} /><span className="backup-option-copy">{es?"Transcripciones de terminal":"Include terminal transcripts"}</span></label>
+              <label className="backup-option"><input type="checkbox" checked={backupIncludeMessagingSessions} onChange={(e) => setBackupIncludeMessagingSessions(e.target.checked)} /><span className="backup-option-copy">{es?"Sesiones de mensajería":"Include messaging session stores"}</span></label>
             </div>
-          </label>
+          </fieldset>
           <button type="button" className="panel-button-primary w-full" onClick={() => void runBackupCreate()} disabled={createInstanceBackup.isPending || backupPassphrase.trim().length < 8}>
-            {createInstanceBackup.isPending ? "Creating backup..." : "Create backup"}
+            {createInstanceBackup.isPending ? t("v2.creating") : es?"Crear copia":"Create backup"}
           </button>
           <p className="text-xs leading-6 text-[var(--text-secondary)]">
-            The archive includes app settings, providers, users, secrets, agents, messaging channels, schedules, templates, integration drafts, branding assets, user and agent assets, uploaded integration packages, and agent workspaces.
+            {es?"El ZIP incluye también ajustes, proveedores, usuarios, horarios, plantillas e integraciones. El respaldo operativo .tar.gz se restaura por separado.":"The ZIP also includes settings, providers, users, schedules, templates and integrations. Operational .tar.gz backups use a separate recovery process."}
           </p>
           {lastBackupFilename ? (
             <div className="space-y-2 text-xs leading-6 text-[var(--success)]">
-              <p>Backup prepared as <strong>{lastBackupFilename}</strong>.</p>
-              {lastBackupDownloadUrl ? <a className="inline-flex items-center text-[var(--accent)] underline underline-offset-4" href={lastBackupDownloadUrl} download={lastBackupFilename}>Download again</a> : null}
+              <p>{es?"Copia preparada":"Backup prepared"}: <strong>{lastBackupFilename}</strong>.</p>
+              {lastBackupDownloadUrl ? <a className="inline-flex items-center text-[var(--accent)] underline underline-offset-4" href={lastBackupDownloadUrl} download={lastBackupFilename}>{es?"Volver a descargar":"Download again"}</a> : null}
             </div>
           ) : null}
         </div>
       </section>
 
       <section className="panel-frame p-6">
-        <p className="panel-label">Restore</p>
-        <h2 className="mt-2 text-2xl text-[var(--text-display)]">Validate or restore backup</h2>
+        <p className="panel-label">{t("v2.restore")}</p>
+        <h2 className="mt-2 text-2xl text-[var(--text-display)]">{es?"Validar o restaurar copia":"Validate or restore backup"}</h2>
         <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">
-          Validate a backup archive before restoring it. Use <strong>replace</strong> for disaster recovery into a fresh instance, or <strong>merge</strong> to upsert data into the current instance.
+          {es ? "La validación comprueba archivos y referencias, no ensaya una restauración. Reemplazar sustituye los datos. Combinar conserva valores existentes. Las copias antiguas solo se pueden combinar." : "Validation checks files and references, not a recovery rehearsal. Replace substitutes the current data. Merge preserves existing values. Legacy archives can only be merged."}
         </p>
         <div className="mt-6 space-y-4">
-          <label className="panel-field"><span className="panel-label">Backup archive</span><input type="file" accept=".zip,application/zip" onChange={(e) => setBackupImportFile(e.target.files?.[0] ?? null)} /></label>
-          <label className="panel-field"><span className="panel-label">Passphrase</span><input type="password" value={backupImportPassphrase} onChange={(e) => setBackupImportPassphrase(e.target.value)} placeholder="Required to decrypt secrets" /></label>
-          <label className="panel-field"><span className="panel-label">Restore mode</span>
+          <label className="panel-field"><span className="panel-label">{es?"Archivo ZIP":"Backup archive"}</span><input type="file" accept=".zip,application/zip" onChange={(e) => { validateInstanceBackup.reset(); setBackupImportFile(e.target.files?.[0] ?? null); }} /></label>
+          <label className="panel-field"><span className="panel-label">{es?"Frase de paso":"Passphrase"}</span><input type="password" value={backupImportPassphrase} onChange={(e) => { validateInstanceBackup.reset(); setBackupImportPassphrase(e.target.value); }} placeholder={es?"Necesaria para descifrar los secretos":"Required to decrypt secrets"} /></label>
+          <label className="panel-field"><span className="panel-label">{es?"Modo de restauración":"Restore mode"}</span>
             <select value={backupRestoreMode} onChange={(e) => setBackupRestoreMode(e.target.value as "replace" | "merge")}>
-              <option value="replace">Replace current instance</option>
-              <option value="merge">Merge into current instance</option>
+              <option disabled={legacy} value="replace">{es?"Reemplazar la instancia actual":"Replace current instance"}</option>
+              <option value="merge">{es?"Combinar con la instancia actual":"Merge into current instance"}</option>
             </select>
           </label>
           <div className="flex flex-wrap gap-3">
             <button type="button" className="panel-button-secondary" onClick={() => void runBackupValidation()} disabled={validateInstanceBackup.isPending || !backupImportFile}>
-              {validateInstanceBackup.isPending ? "Validating..." : "Validate backup"}
+              {validateInstanceBackup.isPending ? es?"Validando…":"Validating..." : es?"Validar copia":"Validate backup"}
             </button>
-            <button type="button" className="panel-button-primary" onClick={() => void runBackupRestore()} disabled={restoreInstanceBackup.isPending || restoreJob?.status === "queued" || restoreJob?.status === "running" || !backupImportFile || backupImportPassphrase.trim().length < 8}>
-              {restoreInstanceBackup.isPending || restoreJob?.status === "queued" || restoreJob?.status === "running" ? "Restoring..." : "Restore backup"}
+            <button type="button" className="panel-button-primary" onClick={() => void runBackupRestore()} disabled={!validateInstanceBackup.data?.valid || (backupRestoreMode === "replace" && validateInstanceBackup.data.summary?.schema_version === "2026.04.28.1") || restoreInstanceBackup.isPending || restoreJob?.status === "queued" || restoreJob?.status === "running" || !backupImportFile || backupImportPassphrase.trim().length < 8}>
+              {restoreInstanceBackup.isPending || restoreJob?.status === "queued" || restoreJob?.status === "running" ? es?"Restaurando…":"Restoring..." : es?"Restaurar copia":"Restore backup"}
             </button>
           </div>
+          {validateInstanceBackup.isError && <p role="alert">{es?"No se pudo validar el ZIP. Intenta de nuevo.":"Could not validate ZIP. Try again."}</p>}
           {validateInstanceBackup.data ? (
             <div className="space-y-4">
               <div className={`rounded-2xl border px-4 py-3 text-sm ${validateInstanceBackup.data.valid ? "border-[var(--success)]/30 text-[var(--text-display)]" : "border-[var(--danger)]/30 text-[var(--danger)]"}`}>
-                {validateInstanceBackup.data.valid ? `Backup ${validateInstanceBackup.data.filename} is valid.` : `Backup ${validateInstanceBackup.data.filename} failed validation.`}
+                {validateInstanceBackup.data.valid ? (es ? "Estructura y referencias verificadas." : "Structure and references verified.") : (es ? "Validación fallida." : "Validation failed.")}
               </div>
               {validateInstanceBackup.data.errors.length ? <div className="space-y-2 text-sm text-[var(--danger)]">{validateInstanceBackup.data.errors.map((error: string) => <p key={error}>{error}</p>)}</div> : null}
               {renderBackupSummary(validateInstanceBackup.data.summary)}

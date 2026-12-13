@@ -27,13 +27,17 @@ from hermeshq.models.activity import ActivityLog
 from hermeshq.models.agent import Agent
 from hermeshq.models.agent_assignment import AgentAssignment
 from hermeshq.models.app_settings import AppSettings
+from hermeshq.models.board import BoardChannel, BoardChannelAgent, BoardChannelUser, BoardPost, BoardTask, BoardTaskDep
+from hermeshq.models.bot_channel import BotChannel, PublicChatDeliveryPref, UserChannelIdentity
 from hermeshq.models.conversation_thread import ConversationThread
 from hermeshq.models.hermes_version import HermesVersion
 from hermeshq.models.integration_draft import IntegrationDraft
 from hermeshq.models.message import AgentMessage
 from hermeshq.models.messaging_channel import MessagingChannel
 from hermeshq.models.node import Node
+from hermeshq.models.permission_policy import PermissionPolicy
 from hermeshq.models.provider import ProviderDefinition
+from hermeshq.models.public_chat import PublicChatApiKey
 from hermeshq.models.scheduled_task import ScheduledTask
 from hermeshq.models.secret import Secret
 from hermeshq.models.task import Task
@@ -49,7 +53,8 @@ from hermeshq.schemas.backup import (
 )
 from hermeshq.versioning import get_app_version
 
-BACKUP_SCHEMA_VERSION = "2026.04.28.1"
+LEGACY_SCHEMA_VERSION = "2026.04.28.1"
+BACKUP_SCHEMA_VERSION = "2026.12.13.1"
 ENCRYPTED_SECRETS_PATH = "secrets/secrets.enc.json"
 
 # Maximum allowed sizes for backup archives to prevent zip bombs.
@@ -86,6 +91,18 @@ class RestoreJobState:
 
 
 class InstanceBackupService:
+    ADDED_TABLES: tuple[tuple[str, type], ...] = (
+        ("bot_channels", BotChannel),
+        ("user_channel_identities", UserChannelIdentity),
+        ("public_chat_api_keys", PublicChatApiKey),
+        ("public_chat_delivery_prefs", PublicChatDeliveryPref),
+        ("board_channels", BoardChannel),
+        ("board_channel_agents", BoardChannelAgent),
+        ("board_channel_users", BoardChannelUser),
+        ("board_tasks", BoardTask),
+        ("board_task_deps", BoardTaskDep),
+        ("board_posts", BoardPost),
+    )
     CORE_TABLES: tuple[tuple[str, type], ...] = (
         ("app_settings", AppSettings),
         ("nodes", Node),
@@ -93,7 +110,9 @@ class InstanceBackupService:
         ("hermes_versions", HermesVersion),
         ("users", User),
         ("secrets", Secret),
+        ("permission_policies", PermissionPolicy),
         ("agents", Agent),
+        *ADDED_TABLES,
         ("agent_assignments", AgentAssignment),
         ("messaging_channels", MessagingChannel),
         ("scheduled_tasks", ScheduledTask),
@@ -131,12 +150,15 @@ class InstanceBackupService:
             ).name
         )
 
-        database_payload = await self._collect_database_rows(payload)
-        secret_rows = await self._collect_secret_rows()
-        workspace_map = await self._build_workspace_map()
-        summary = self._build_summary(database_payload, payload, workspace_map)
-
         try:
+            async with self.session_factory() as session:
+                await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+                database_payload = await self._collect_database_rows(session, payload)
+                secret_rows = await self._collect_secret_rows(session)
+            workspace_map = self._build_workspace_map(database_payload["agents"])
+            summary = self._build_summary(database_payload, payload, workspace_map)
+            self._check_database(database_payload, summary)
+            self._workspace_map(self._manifest_payload(summary, workspace_map), summary)
             with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 self._write_json(
                     archive,
@@ -169,9 +191,11 @@ class InstanceBackupService:
                         ]
                     )
                     self._zip_directory(archive, source, target, exclude_prefixes=exclude)
-        except OSError:
-            if tmp_path.exists():
-                tmp_path.unlink()
+                errors = self._validate_archive_members(archive, summary)
+                if errors:
+                    raise InstanceBackupError("; ".join(errors))
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
             raise
 
         filename = f"hermeshq-backup-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}.zip"
@@ -185,8 +209,11 @@ class InstanceBackupService:
                 manifest = self._read_json(archive, "manifest.json")
                 summary = self._summary_from_manifest(manifest)
                 errors = self._validate_archive_members(archive, summary)
+                if not errors:
+                    self._check_database(self._read_database(archive, summary), summary)
+                    self._workspace_map(manifest, summary)
                 decrypted_sections: list[str] = []
-                if passphrase:
+                if passphrase and not errors:
                     encrypted_secrets = self._read_json(archive, ENCRYPTED_SECRETS_PATH)
                     self._decrypt_payload(encrypted_secrets, passphrase)
                     decrypted_sections.append("secrets")
@@ -215,25 +242,39 @@ class InstanceBackupService:
     ) -> InstanceBackupRestoreRead:
         if mode not in {"replace", "merge"}:
             raise InstanceBackupError("Restore mode must be 'replace' or 'merge'")
-        payload = await self._load_restore_payload(archive_path, passphrase)
-        try:
-            async with self.session_factory() as session:
-                if mode == "replace":
-                    await self._clear_existing_state(session, payload.summary.options)
-                restored_counts = await self._restore_database(session, payload, mode)
-                await self._normalize_runtime_state(session)
+        async with self._restore_lock:
+            payload = await self._load_restore_payload(archive_path, passphrase)
+            try:
+                restored_counts = await self._apply_restore(payload, mode)
+                warnings = await self._post_restore_sync(app_state)
+                return InstanceBackupRestoreRead(
+                    restored=True,
+                    mode=mode,
+                    summary=payload.summary,
+                    restored_counts=restored_counts,
+                    warnings=warnings,
+                )
+            finally:
+                shutil.rmtree(payload.extracted_root, ignore_errors=True)
+
+    async def _apply_restore(
+        self, payload: RestorePayload, mode: str, job: RestoreJobState | None = None
+    ) -> dict[str, int]:
+        if mode == "replace" and payload.summary.schema_version == LEGACY_SCHEMA_VERSION:
+            raise InstanceBackupError("Legacy archives can only be merged: board and policies are missing.")
+        async with self.session_factory() as session:
+            if job:
+                job.current_step = "Restoring database"
+            if mode == "replace":
+                await self._clear_existing_state(session)
+            counts = await self._restore_database(session, payload, mode)
+            if job:
+                job.current_step = "Restoring files"
+            with contextlib.ExitStack() as cleanup, contextlib.ExitStack() as rollback:
+                self._restore_file_roots(payload, mode, cleanup, rollback)
                 await session.commit()
-            self._restore_file_roots(payload, mode)
-            warnings = await self._post_restore_sync(app_state)
-            return InstanceBackupRestoreRead(
-                restored=True,
-                mode=mode,
-                summary=payload.summary,
-                restored_counts=restored_counts,
-                warnings=warnings,
-            )
-        finally:
-            shutil.rmtree(payload.extracted_root, ignore_errors=True)
+                rollback.pop_all()
+            return counts
 
     async def start_restore_job(
         self,
@@ -285,16 +326,7 @@ class InstanceBackupService:
                 payload = await self._load_restore_payload(archive_path, passphrase)
                 job.summary = payload.summary
                 try:
-                    async with self.session_factory() as session:
-                        job.current_step = "Restoring database"
-                        if mode == "replace":
-                            await self._clear_existing_state(session, payload.summary.options)
-                        job.restored_counts = await self._restore_database(session, payload, mode)
-                        job.current_step = "Normalizing runtime state"
-                        await self._normalize_runtime_state(session)
-                        await session.commit()
-                    job.current_step = "Restoring files"
-                    self._restore_file_roots(payload, mode)
+                    job.restored_counts = await self._apply_restore(payload, mode, job)
                     job.current_step = "Rehydrating Hermes runtimes and agents"
                     job.warnings = await self._post_restore_sync(
                         app_state,
@@ -333,51 +365,74 @@ class InstanceBackupService:
             error=job.error,
         )
 
-    async def _collect_database_rows(self, payload: InstanceBackupCreateRequest) -> dict[str, list[dict[str, Any]]]:
-        async with self.session_factory() as session:
-            data: dict[str, list[dict[str, Any]]] = {}
-            for table_name, model in self.CORE_TABLES:
-                rows = (await session.execute(select(model))).scalars().all()
-                if model is Secret:
-                    continue
+    async def _collect_database_rows(
+        self, session: AsyncSession, payload: InstanceBackupCreateRequest
+    ) -> dict[str, list[dict[str, Any]]]:
+        data: dict[str, list[dict[str, Any]]] = {}
+        tables = [
+            *self.CORE_TABLES,
+            *((name, model) for name, model, opt in self.OPTIONAL_TABLES if getattr(payload, opt)),
+        ]
+        for table_name, model in tables:
+            if model is not Secret:
+                rows = (await session.scalars(select(model))).all()
                 data[table_name] = [self._serialize_row(row) for row in rows]
-            for table_name, model, option_name in self.OPTIONAL_TABLES:
-                if not getattr(payload, option_name):
-                    continue
-                rows = (await session.execute(select(model))).scalars().all()
-                data[table_name] = [self._serialize_row(row) for row in rows]
-            return data
+        if not payload.include_task_history:
+            for row in data.get("activity_logs", []):
+                row["task_id"] = None
+            for row in data["board_tasks"]:
+                row["last_execution_task_id"] = None
+        return data
 
-    async def _collect_secret_rows(self) -> list[dict[str, Any]]:
+    async def _collect_secret_rows(self, session: AsyncSession) -> list[dict[str, Any]]:
         vault = self._secret_vault()
-        async with self.session_factory() as session:
-            rows = (await session.execute(select(Secret))).scalars().all()
-            return [
-                {
-                    "id": row.id,
-                    "name": row.name,
-                    "provider": row.provider,
-                    "created_at": row.created_at.isoformat(),
-                    "updated_at": row.updated_at.isoformat(),
-                    "value": vault.decrypt(row.value_enc),
-                }
-                for row in rows
-            ]
+        rows = (await session.scalars(select(Secret))).all()
+        return [
+            {
+                "id": row.id,
+                "name": row.name,
+                "provider": row.provider,
+                "created_at": row.created_at.isoformat(),
+                "updated_at": row.updated_at.isoformat(),
+                "value": vault.decrypt(row.value_enc),
+            }
+            for row in rows
+        ]
 
-    async def _build_workspace_map(self) -> dict[str, dict[str, str]]:
-        async with self.session_factory() as session:
-            agents = (await session.execute(select(Agent))).scalars().all()
+    def _build_workspace_map(self, agents: list[dict]) -> dict[str, dict[str, str]]:
         mapping: dict[str, dict[str, str]] = {}
+        used: set[str] = set()
         for agent in agents:
-            source = Path(agent.workspace_path)
-            if not source.exists():
+            source = Path(agent["workspace_path"])
+            if not agent["workspace_path"] or not source.is_dir():
                 continue
             archive_dir = source.name
-            mapping[agent.id] = {
+            if archive_dir in used:
+                base = f"{source.name}-{agent['id'][:8]}"
+                archive_dir = base
+                suffix = 2
+                while archive_dir in used:
+                    archive_dir = f"{base}-{suffix}"
+                    suffix += 1
+            used.add(archive_dir)
+            mapping[agent["id"]] = {
                 "archive_dir": archive_dir,
                 "source_path": str(source),
                 "restore_path": str((self.settings.workspaces_root / archive_dir).resolve()),
             }
+        return mapping
+
+    def _workspace_map(self, manifest: dict, summary: InstanceBackupSummary) -> dict[str, dict[str, str]]:
+        mapping = dict(manifest.get("workspace_map") or {})
+        if len(mapping) != summary.counts.get("workspaces"):
+            raise InstanceBackupError("Workspace count mismatch")
+        seen = set()
+        for item in mapping.values():
+            folder = item["archive_dir"]
+            if not folder or Path(folder).name != folder or folder.startswith((".", "_")) or folder in seen:
+                raise InstanceBackupError("Invalid or duplicate workspace name")
+            seen.add(folder)
+            item["restore_path"] = str(self.settings.workspaces_root / folder)
         return mapping
 
     def _build_summary(
@@ -413,7 +468,14 @@ class InstanceBackupService:
                 "include_terminal_sessions": payload.include_terminal_sessions,
                 "include_messaging_sessions": payload.include_messaging_sessions,
             },
-            warnings=[],
+            warnings=[
+                "Portable export: excludes external account sessions, enrolled devices, notification history, audit and pending approvals.",
+                *(
+                    [f"Missing workspace directories: {counts['agents'] - counts['workspaces']}"]
+                    if counts["agents"] != counts["workspaces"]
+                    else []
+                ),
+            ],
             encrypted_sections=["secrets"],
         )
 
@@ -454,27 +516,60 @@ class InstanceBackupService:
     def _validate_archive_members(self, archive: zipfile.ZipFile, summary: InstanceBackupSummary) -> list[str]:
         errors: list[str] = []
         members = set(archive.namelist())
-        required = {
-            "manifest.json",
-            "database/app_settings.json",
-            "database/nodes.json",
-            "database/providers.json",
-            "database/hermes_versions.json",
-            "database/users.json",
-            "database/agents.json",
-            "database/agent_assignments.json",
-            "database/messaging_channels.json",
-            "database/scheduled_tasks.json",
-            "database/agent_templates.json",
-            "database/integration_drafts.json",
-            ENCRYPTED_SECRETS_PATH,
-        }
+        if len(members) != len(archive.infolist()):
+            errors.append("Backup contains duplicate entries.")
+        required = {"manifest.json", ENCRYPTED_SECRETS_PATH}
+        required.update(f"database/{name}.json" for name, _ in self._tables(summary))
+        if summary.schema_version == LEGACY_SCHEMA_VERSION:
+            summary.warnings.append("Legacy backup: no board, permission policies or delivery settings. Merge only.")
+        if (
+            any(m.file_size > MAX_ARCHIVE_SINGLE_FILE_SIZE for m in archive.infolist())
+            or sum(m.file_size for m in archive.infolist()) > MAX_ARCHIVE_TOTAL_UNCOMPRESSED_SIZE
+        ):
+            errors.append("Backup exceeds the restore size limits.")
         for name in sorted(required):
             if name not in members:
                 errors.append(f"Backup archive is missing required member '{name}'.")
-        if summary.schema_version != BACKUP_SCHEMA_VERSION:
+        if summary.schema_version not in (BACKUP_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION):
             errors.append(f"Backup schema '{summary.schema_version}' is not supported by this HermesHQ version.")
         return errors
+
+    def _tables(self, summary: InstanceBackupSummary) -> list[tuple[str, type]]:
+        legacy = summary.schema_version == LEGACY_SCHEMA_VERSION
+        return [
+            (name, model)
+            for name, model in self.CORE_TABLES
+            if model is not Secret
+            and not (legacy and (model is PermissionPolicy or (name, model) in self.ADDED_TABLES))
+        ] + [(name, model) for name, model, opt in self.OPTIONAL_TABLES if summary.options.get(opt)]
+
+    def _read_database(self, archive: zipfile.ZipFile, summary: InstanceBackupSummary) -> dict[str, list[dict]]:
+        return {name: self._read_json(archive, f"database/{name}.json") for name, _ in self._tables(summary)}
+
+    def _check_database(self, database: dict[str, list[dict]], summary: InstanceBackupSummary) -> None:
+        ids = {model.__tablename__: {row.get("id") for row in database[name]} for name, model in self._tables(summary)}
+        for name, model in self._tables(summary):
+            rows = database[name]
+            if len(rows) != summary.counts.get(name):
+                raise InstanceBackupError(f"Row count mismatch: {name}")
+            keys = set()
+            for row in rows:
+                key = tuple(row.get(col.name) for col in model.__mapper__.primary_key)
+                if None in key or key in keys:
+                    raise InstanceBackupError(f"Missing or duplicate key: {name}")
+                keys.add(key)
+                if model is ActivityLog and not summary.options.get("include_task_history"):
+                    row["task_id"] = None
+                for fk in model.__table__.foreign_keys:
+                    value = row.get(fk.parent.name)
+                    if value is not None and value not in ids.get(fk.column.table.name, set()):
+                        raise InstanceBackupError(
+                            f"Missing reference: {name}.{fk.parent.name} → {fk.column.table.name}"
+                        )
+                if model is Agent and not set(row.get("permission_policy_ids") or []).issubset(
+                    ids.get("permission_policies", set())
+                ):
+                    raise InstanceBackupError("Missing chained permission policy")
 
     async def _load_restore_payload(self, archive_path: Path, passphrase: str) -> RestorePayload:
         extracted_root = Path(tempfile.mkdtemp(prefix="hermeshq-restore-"))
@@ -504,11 +599,21 @@ class InstanceBackupService:
                     raise InstanceBackupError("; ".join(validation))
             secret_blob = json.loads((extracted_root / ENCRYPTED_SECRETS_PATH).read_text(encoding="utf-8"))
             secrets = self._decrypt_payload(secret_blob, passphrase).get("secrets") or []
-            database: dict[str, list[dict[str, Any]]] = {}
-            database_root = extracted_root / "database"
-            for path in sorted(database_root.glob("*.json")):
-                database[path.stem] = json.loads(path.read_text(encoding="utf-8"))
-            workspace_map = dict(manifest.get("workspace_map") or {})
+            database = {
+                name: json.loads((extracted_root / "database" / f"{name}.json").read_text(encoding="utf-8"))
+                for name, _ in self._tables(summary)
+            }
+            self._check_database(database, summary)
+            workspace_map = self._workspace_map(manifest, summary)
+            for agent in database["agents"]:
+                target = workspace_map.get(agent["id"])
+                if not target:
+                    name = Path(agent["workspace_path"]).name or agent["slug"]
+                    if not name or name.startswith((".", "_")) or Path(name).name != name:
+                        raise InstanceBackupError("Invalid workspace name")
+                    agent["workspace_path"] = str(self.settings.workspaces_root / name)
+                else:
+                    agent["workspace_path"] = target["restore_path"]
             return RestorePayload(
                 summary=summary,
                 database=database,
@@ -516,30 +621,14 @@ class InstanceBackupService:
                 extracted_root=extracted_root,
                 workspace_map=workspace_map,
             )
-        except OSError:
+        except Exception:
             shutil.rmtree(extracted_root, ignore_errors=True)
             raise
 
-    async def _clear_existing_state(self, session: AsyncSession, options: dict[str, Any]) -> None:
-        for model in (
-            ActivityLog,
-            TerminalSession,
-            AgentMessage,
-            ConversationThread,
-            Task,
-            ScheduledTask,
-            MessagingChannel,
-            AgentAssignment,
-            IntegrationDraft,
-            AgentTemplate,
-            Agent,
-            Secret,
-            User,
-            ProviderDefinition,
-            HermesVersion,
-            Node,
-            AppSettings,
-        ):
+    async def _clear_existing_state(self, session: AsyncSession) -> None:
+        for _, model, _ in reversed(self.OPTIONAL_TABLES):
+            await session.execute(delete(model))
+        for _, model in reversed(self.CORE_TABLES):
             await session.execute(delete(model))
 
     async def _restore_database(
@@ -560,7 +649,6 @@ class InstanceBackupService:
                 continue
             rows = payload.database.get(table_name, [])
             restored_counts[table_name] = await self._upsert_rows(session, model, rows, mode)
-        await self._rewrite_restored_workspace_paths(session, payload.workspace_map)
         return restored_counts
 
     async def _restore_secrets(self, session: AsyncSession, rows: list[dict[str, Any]], mode: str) -> int:
@@ -587,67 +675,101 @@ class InstanceBackupService:
             count += 1
         return count
 
-    async def _rewrite_restored_workspace_paths(
-        self, session: AsyncSession, workspace_map: dict[str, dict[str, str]]
-    ) -> None:
-        for agent_id, item in workspace_map.items():
-            agent = await session.get(Agent, agent_id)
-            if agent:
-                agent.workspace_path = item["restore_path"]
-
     async def _upsert_rows(self, session: AsyncSession, model: type, rows: list[dict[str, Any]], mode: str) -> int:
-        pk_name = model.__mapper__.primary_key[0].name
+        pk_names = [col.name for col in model.__mapper__.primary_key]
+        deferred = []
+        recursive = [fk.parent.name for fk in model.__table__.foreign_keys if fk.column.table is model.__table__]
         count = 0
         for row in rows:
             payload = self._deserialize_payload(model, row)
-            existing = await session.get(model, payload[pk_name])
+            existing = await session.get(model, tuple(payload[name] for name in pk_names))
             if existing is None:
-                session.add(model(**payload))
+                obj = model(**payload)
+                if model in (Agent, MessagingChannel):
+                    obj.status = "stopped"
+                for field_name in recursive:
+                    if field_name in payload:
+                        deferred.append((obj, field_name, payload[field_name]))
+                        setattr(obj, field_name, None)
+                session.add(obj)
             elif mode == "merge":
+                if model is Agent and Path(existing.workspace_path).name != Path(payload["workspace_path"]).name:
+                    raise InstanceBackupError(f"Workspace conflict for {existing.slug}")
                 for key, value in payload.items():
                     if getattr(existing, key, None) is None:
-                        setattr(existing, key, value)
+                        if key in recursive:
+                            deferred.append((existing, key, value))
+                        else:
+                            setattr(existing, key, value)
             else:
                 for key, value in payload.items():
                     setattr(existing, key, value)
             count += 1
+        await session.flush()
+        for obj, field_name, value in deferred:
+            setattr(obj, field_name, value)
+        await session.flush()
         return count
 
-    async def _normalize_runtime_state(self, session: AsyncSession) -> None:
-        agents = (await session.execute(select(Agent))).scalars().all()
-        for agent in agents:
-            agent.status = "stopped"
-        channels = (await session.execute(select(MessagingChannel))).scalars().all()
-        for channel in channels:
-            channel.status = "stopped"
-
-    def _restore_file_roots(self, payload: RestorePayload, mode: str) -> None:
+    def _restore_file_roots(
+        self, payload: RestorePayload, mode: str, cleanup: contextlib.ExitStack, rollback: contextlib.ExitStack
+    ) -> None:
         files_root = payload.extracted_root / "files"
-        self._restore_directory(files_root / "branding", self.settings.branding_root, mode)
-        self._restore_directory(files_root / "hermes_skins", self.settings.hermes_skins_root, mode)
-        self._restore_directory(files_root / "agent_assets", self.settings.agent_assets_root, mode)
-        self._restore_directory(files_root / "user_assets", self.settings.user_assets_root, mode)
-        self._restore_directory(files_root / "integration_packages", self.settings.integration_packages_root, mode)
-        self._restore_directory(
-            files_root / "integration_factory",
-            self.settings.workspaces_root / "_integration_factory",
-            mode,
-        )
-        workspaces_root = files_root / "workspaces"
-        if workspaces_root.exists():
-            self.settings.workspaces_root.mkdir(parents=True, exist_ok=True)
-            if mode == "replace":
-                for item in self.settings.workspaces_root.iterdir():
-                    if item.name.startswith("_"):
-                        continue
-                    if item.is_dir():
-                        shutil.rmtree(item)
-                    else:
-                        item.unlink()
-            for item in workspaces_root.iterdir():
-                if not item.is_dir():
-                    continue
-                self._restore_directory(item, self.settings.workspaces_root / item.name, mode)
+        roots = {
+            files_root / name: getattr(self.settings, name + "_root")
+            for name in ("branding", "hermes_skins", "agent_assets", "user_assets", "integration_packages")
+        }
+        roots[files_root / "integration_factory"] = self.settings.workspaces_root / "_integration_factory"
+        for workspace in payload.workspace_map.values():
+            roots[files_root / "workspaces" / workspace["archive_dir"]] = Path(workspace["restore_path"])
+        for source, destination in roots.items():
+            if mode == "merge":
+                self._merge_directory(source, destination, rollback)
+                continue
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.exists():
+                previous = destination.with_name(f"_previous-{uuid4()}")
+                destination.rename(previous)
+                rollback.callback(previous.rename, destination)
+                cleanup.callback(shutil.rmtree, previous, ignore_errors=True)
+            rollback.callback(shutil.rmtree, destination, ignore_errors=True)
+            if source.exists():
+                shutil.copytree(source, destination)
+            else:
+                destination.mkdir()
+        if mode == "replace":
+            self._retire_orphan_workspaces(set(roots.values()), cleanup, rollback)
+
+    def _retire_orphan_workspaces(
+        self, destinations: set[Path], cleanup: contextlib.ExitStack, rollback: contextlib.ExitStack
+    ) -> None:
+        root = self.settings.workspaces_root
+        if not root.is_dir():
+            return
+        keep = {path for dest in destinations for path in (dest, *dest.parents)}
+        for entry in root.iterdir():
+            if entry.name.startswith(("_", ".")) or entry.is_symlink() or not entry.is_dir() or entry in keep:
+                continue
+            previous = entry.with_name(f"_previous-{uuid4()}")
+            entry.rename(previous)
+            rollback.callback(previous.rename, entry)
+            cleanup.callback(shutil.rmtree, previous, ignore_errors=True)
+
+    def _merge_directory(self, source: Path, destination: Path, rollback: contextlib.ExitStack) -> None:
+        if not source.is_dir():
+            return
+        if destination.is_symlink() or (destination.exists() and not destination.is_dir()):
+            raise InstanceBackupError(f"Conflicting directory: {destination.name}")
+        if not destination.exists():
+            destination.mkdir(parents=True)
+            rollback.callback(destination.rmdir)
+        for entry in source.iterdir():
+            target = destination / entry.name
+            if entry.is_dir():
+                self._merge_directory(entry, target, rollback)
+            elif not target.exists() and not target.is_symlink():
+                rollback.callback(target.unlink, missing_ok=True)
+                shutil.copy2(entry, target)
 
     async def _post_restore_sync(self, app_state, progress_callback=None) -> list[str]:
         warnings: list[str] = []
@@ -661,9 +783,26 @@ class InstanceBackupService:
         hermes_version_manager = getattr(app_state, "hermes_version_manager", None)
         if hermes_version_manager is not None:
             async with self.session_factory() as session:
-                versions = (await session.execute(select(HermesVersion))).scalars().all()
+                required = (
+                    select(Agent.hermes_version)
+                    .where(
+                        Agent.is_archived.is_(False), Agent.runtime_type == "hermes", Agent.hermes_version.is_not(None)
+                    )
+                    .union(
+                        select(AppSettings.default_hermes_version).where(
+                            AppSettings.default_hermes_version.is_not(None)
+                        )
+                    )
+                )
+                versions = (
+                    await session.scalars(select(HermesVersion).where(HermesVersion.version.in_(required)))
+                ).all()
             for version in versions:
-                if version.version == "bundled" or not version.release_tag:
+                if (
+                    version.version == "bundled"
+                    or not version.release_tag
+                    or hermes_version_manager.is_installed(version.version)
+                ):
                     continue
                 try:
                     if progress_callback:
@@ -721,7 +860,7 @@ class InstanceBackupService:
     def _write_json(self, archive: zipfile.ZipFile, name: str, payload: Any) -> None:
         archive.writestr(name, json.dumps(payload, ensure_ascii=False, indent=2))
 
-    def _read_json(self, archive: zipfile.ZipFile, name: str) -> dict[str, Any]:
+    def _read_json(self, archive: zipfile.ZipFile, name: str) -> Any:
         return json.loads(archive.read(name).decode("utf-8"))
 
     def _zip_directory(
@@ -742,15 +881,6 @@ class InstanceBackupService:
             if any(rel == prefix or rel.startswith(f"{prefix}/") for prefix in exclude_prefixes):
                 continue
             archive.write(path, arcname=f"{archive_root}/{rel}")
-
-    def _restore_directory(self, source: Path, destination: Path, mode: str) -> None:
-        if mode == "replace" and destination.exists():
-            shutil.rmtree(destination)
-        if source.exists():
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(source, destination, dirs_exist_ok=mode == "merge")
-        elif mode == "replace":
-            destination.mkdir(parents=True, exist_ok=True)
 
     def _encrypt_payload(self, payload: dict[str, Any], passphrase: str) -> dict[str, str]:
         salt = os.urandom(16)
