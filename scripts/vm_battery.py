@@ -365,11 +365,12 @@ def c5_schedule():
     items = must("GET", "/scheduled-tasks", CTX["admin"])
     if s["id"] not in [x["id"] for x in items]:
         raise Fail("no aparece en listado")
-    status, _ = req("PATCH", f"/scheduled-tasks/{s['id']}", CTX["admin"], {"name": "bat cron editado"})
-    if status not in (200, 204):
-        raise Fail(f"PATCH → {status}")
+    must("PUT", f"/scheduled-tasks/{s['id']}", CTX["admin"], {"name": "bat cron editado"})
+    items = must("GET", "/scheduled-tasks", CTX["admin"])
+    if not any(item["id"] == s["id"] and item["name"] == "bat cron editado" for item in items):
+        raise Fail("el cambio de nombre no se guardó")
     must("DELETE", f"/scheduled-tasks/{s['id']}", CTX["admin"])
-    return "create/list/patch(nuevo)/delete ok"
+    return "create/list/put/relectura/delete ok"
 
 
 def c6_ssh_dest():
@@ -1328,7 +1329,7 @@ def main():
         ("C2", "providers: catálogo + update", c2_providers),
         ("C3", "agentes: create/get/update/list", c3_agent_crud),
         ("C4", "policies: deny_all creada, asignada, editada", c4_policy),
-        ("C5", "scheduled tasks: create/list/patch/delete", c5_schedule),
+        ("C5", "scheduled tasks: create/list/put/read/delete", c5_schedule),
         ("C6", "ssh-destinations: create/list/delete", c6_ssh_dest),
         ("C7", "cloud platforms: create/list/delete", c7_cloud),
     ]:

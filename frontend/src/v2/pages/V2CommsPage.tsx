@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { useAgents } from "../../api/agents";
 import { useBroadcast, useCommsHistory, useCommsTopology, useSendMessage } from "../../api/comms";
@@ -10,7 +11,8 @@ function agentLabel(agent: { friendly_name: string | null; name: string }) {
 }
 
 export function V2CommsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const es=locale==="es";
   const { data: agents } = useAgents();
   const { data: topology } = useCommsTopology();
   const { data: history } = useCommsHistory();
@@ -18,7 +20,8 @@ export function V2CommsPage() {
   const broadcast = useBroadcast();
 
   const [messageType, setMessageType] = useState<"direct" | "delegate" | "broadcast">("direct");
-  const [fromAgentId, setFromAgentId] = useState("");
+  const [selectedSender, setFromAgentId] = useState("");
+  const fromAgentId=selectedSender || agents?.[0]?.id || "";
   const [toAgentId, setToAgentId] = useState("");
   const [teamTag, setTeamTag] = useState("");
   const [content, setContent] = useState("");
@@ -50,16 +53,12 @@ export function V2CommsPage() {
     return messages.filter((m) => m.from_agent_id === historyAgentFilter || m.to_agent_id === historyAgentFilter);
   }, [history, historyAgentFilter]);
 
-  useMemo(() => {
-    if (!fromAgentId && agents?.length) setFromAgentId(agents[0].id);
-  }, [agents, fromAgentId]);
-
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     try {
       if (messageType === "broadcast") {
-        await broadcast.mutateAsync({ from_agent_id: fromAgentId, team_tag: teamTag, content });
-        v2toast.success(t("v2.broadcastSent", { tag: teamTag }));
+        const messages=await broadcast.mutateAsync({ from_agent_id: fromAgentId, team_tag: teamTag, content });
+        v2toast.success(`${messages.length} ${es ? "avisos registrados, sin acuse" : "notices recorded, no receipt"}`);
       } else {
         await sendMessage.mutateAsync({
           from_agent_id: fromAgentId,
@@ -67,7 +66,7 @@ export function V2CommsPage() {
           message_type: messageType,
           content,
         });
-        v2toast.success(messageType === "delegate" ? t("v2.taskDelegated") : t("v2.messageSent"));
+        v2toast.success(messageType === "delegate" ? t("v2.taskDelegated") : es ? "Aviso registrado, sin acuse" : "Notice recorded, no receipt");
       }
       setContent("");
     } catch (error) {
@@ -104,6 +103,7 @@ export function V2CommsPage() {
                   <button
                     key={type}
                     type="button"
+                    disabled={isPending}
                     className={messageType === type ? "v2-btn v2-btn-primary" : "v2-btn v2-btn-secondary"}
                     style={{ padding: "6px 12px", fontSize: 12.5, textTransform: "capitalize" }}
                     onClick={() => setMessageType(type)}
@@ -113,9 +113,12 @@ export function V2CommsPage() {
                 ))}
               </div>
 
+              <p className="v2-field-hint">{messageType==="delegate"
+                ? es ? "Se inicia el agente y se crea una ejecución." : "Starts the agent and creates a run."
+                : es ? "Registra un aviso. No inicia una tarea ni confirma la lectura." : "Records a notice without starting a task or confirming receipt."}</p>
               <div className="v2-field">
-                <label className="v2-field-label">{t("v2.from")}</label>
-                <select className="v2-select" value={fromAgentId} onChange={(e) => setFromAgentId(e.target.value)} required>
+                <label htmlFor="sender" className="v2-field-label">{t("v2.from")}</label>
+                <select id="sender" className="v2-select" disabled={isPending} value={fromAgentId} onChange={(e) => {setFromAgentId(e.target.value); setToAgentId("");}} required>
                   <option value="">{t("v2.selectSender")}</option>
                   {(agents ?? []).map((agent) => (
                     <option key={agent.id} value={agent.id}>{agentLabel(agent)}</option>
@@ -125,8 +128,8 @@ export function V2CommsPage() {
 
               {messageType === "broadcast" ? (
                 <div className="v2-field">
-                  <label className="v2-field-label">{t("v2.teamTag")}</label>
-                  <select className="v2-select" value={teamTag} onChange={(e) => setTeamTag(e.target.value)} required>
+                  <label htmlFor="team" className="v2-field-label">{t("v2.teamTag")}</label>
+                  <select id="team" className="v2-select" disabled={isPending} value={teamTag} onChange={(e) => setTeamTag(e.target.value)} required>
                     <option value="">{t("v2.selectTeam")}</option>
                     {teamTags.map((tag) => (
                       <option key={tag} value={tag}>{tag}</option>
@@ -135,8 +138,8 @@ export function V2CommsPage() {
                 </div>
               ) : (
                 <div className="v2-field">
-                  <label className="v2-field-label">{t("v2.to")}</label>
-                  <select className="v2-select" value={toAgentId} onChange={(e) => setToAgentId(e.target.value)} required>
+                  <label htmlFor="recipient" className="v2-field-label">{t("v2.to")}</label>
+                  <select id="recipient" className="v2-select" disabled={isPending} value={toAgentId} onChange={(e) => setToAgentId(e.target.value)} required>
                     <option value="">{t("v2.selectRecipient")}</option>
                     {(agents ?? []).filter((a) => a.id !== fromAgentId).map((agent) => (
                       <option key={agent.id} value={agent.id}>{agentLabel(agent)}</option>
@@ -147,7 +150,7 @@ export function V2CommsPage() {
 
               <div className="v2-field">
                 <label className="v2-field-label">{t("v2.message")}</label>
-                <textarea className="v2-textarea" rows={4} value={content} onChange={(e) => setContent(e.target.value)} required />
+                <textarea className="v2-textarea" aria-label={t("v2.message")} disabled={isPending} rows={4} value={content} onChange={(e) => setContent(e.target.value)} required />
               </div>
 
               <button type="submit" className="v2-btn v2-btn-primary" disabled={isPending || !content.trim() || !fromAgentId || (messageType === "broadcast" ? !teamTag : !toAgentId)}>
@@ -228,6 +231,8 @@ export function V2CommsPage() {
                       </span>
                     </div>
                     <p style={{ marginTop: 8, fontSize: 13, color: "var(--v2-text-primary)" }}>{message.content}</p>
+                    {message.task_id ? <Link className="v2-btn v2-btn-secondary" to={`/v2/tasks?task=${message.task_id}`}>{es?"Ejecución y resultado":"Run and result"} ↗</Link>
+                      : <small>{es?"Registrado · sin acuse":"Recorded · no receipt"}</small>}
                   </div>
                 );
               })

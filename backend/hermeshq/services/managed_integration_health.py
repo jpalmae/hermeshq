@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 from uuid import uuid4
@@ -32,6 +33,17 @@ async def test_managed_integration(
     trusted_config = build_trusted_integration_config(agent, integration_slug, integration)
     if trusted_config is None:
         raise ManagedIntegrationTestError("Managed integration is not enabled for this agent")
+    checked = datetime.now(UTC).isoformat()
+    if integration_slug in {"ms365-mail", "ms365-calendar", "ms365-teams", "sharepoint"}:
+        return (
+            False,
+            "Enabled only. Connect and verify the delegated user account in My account.",
+            {
+                "check": "configuration",
+                "checked_at": checked,
+                "unverified": True,
+            },
+        )
     trusted_config["__workspaces_root"] = str(get_settings().workspaces_root)
     scoped_resolve_secret = build_scoped_secret_resolver(integration, trusted_config, resolve_secret)
 
@@ -48,7 +60,26 @@ async def test_managed_integration(
     if not isinstance(result, tuple) or len(result) != 3:
         raise ManagedIntegrationTestError("Managed integration healthcheck returned an invalid result")
     success, message, details = result
-    return bool(success), str(message), details if isinstance(details, dict) or details is None else {"result": details}
+    info = dict(details) if isinstance(details, dict) else {}
+    info["checked_at"] = checked
+    if integration_slug in {"voice-local", "voice-edge"}:
+        info["check"] = "dependencies"
+        if integration_slug == "voice-local" and success and trusted_config.get("tts_enabled", "true") == "true":
+            from hermeshq.services.voice import DEFAULT_PIPER_VOICE, piper_model
+
+            try:
+                model = piper_model(trusted_config.get("tts_voice") or DEFAULT_PIPER_VOICE)
+            except ValueError as exc:
+                return False, str(exc), info
+            if not model.is_file() or not model.with_suffix(".onnx.json").is_file():
+                return False, "Piper voice not installed. Install it and play a sample.", info
+    elif str(message) == "Draft integration scaffold is reachable.":
+        return False, "Example only: implement the connection test.", {"check": "scaffold", "checked_at": checked}
+    elif integration_slug in {"google-drive", "gamma-app"}:
+        info.setdefault("check", "provider")
+    else:
+        info.setdefault("check", "package")
+    return bool(success), str(message), info
 
 
 def _load_healthcheck_module(integration: dict) -> ModuleType | None:

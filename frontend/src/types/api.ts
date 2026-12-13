@@ -492,6 +492,7 @@ export interface TerminalSession {
 
 export interface ScheduledTask {
   id: string;
+  execution_task_id?: string | null;
   agent_id: string;
   name: string;
   cron_expression: string;
@@ -528,6 +529,7 @@ export interface DashboardOverview {
 
 export interface RealtimeEvent {
   type: string;
+  channel_id?: string;
   agent_id?: string;
   task_id?: string;
   status?: string;

@@ -48,7 +48,7 @@ class TestBusquedaDeArchivosSinRipgrep(unittest.TestCase):
 
     def test_caso_real_un_nombre_parcial_encuentra_el_archivo(self):
         runner._activar_busqueda_de_archivos()
-        encontrados = self.buscar(pattern="Gobernanza")
+        encontrados = self.buscar(pattern="equipo")
         self.assertEqual([Path(f).name for f in encontrados], ["equipo-datos_3.pptx"])
 
     def test_caso_real_punto_asterisco_con_file_glob_usa_el_glob(self):

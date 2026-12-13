@@ -154,6 +154,9 @@
   align-items: center;
   gap: 2px;
   flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
 .v2-nav-link {
@@ -239,6 +242,68 @@
   max-width: 1440px;
   margin: 0 auto;
   padding: 32px 24px 64px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.v2-page :where(form, section, article, div, nav, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.v2-root .v2-health[data-tone="neutral"] .v2-health-dot {
+  background: var(--v2-text-muted);
+}
+
+.v2-page .v2-card:has(.v2-table) {
+  overflow-x: auto;
+}
+
+.v2-page summary {
+  cursor: pointer;
+}
+
+.v2-page :focus-visible, .v2-nav :focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 1240px) {
+  .v2-root .v2-topbar-inner {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 8px 14px;
+  }
+  .v2-topbar .v2-nav { flex: 1 0 100%; order: 5; padding-bottom: 4px; }
+  .v2-topbar .v2-brand { margin-right: auto; }
+}
+
+@media (max-width: 850px) {
+  .v2-root .v2-page { padding: 18px 12px 32px; }
+  .v2-page .v2-page-header,
+  .v2-page .v2-agent-row,
+  .v2-page .v2-card-header,
+  .v2-page [style*="display: flex"]:not(.v2-chat) {
+    flex-wrap: wrap;
+  }
+  .v2-page [style*="grid-template-columns"] { grid-template-columns: minmax(0, 1fr) !important; }
+  .v2-page .v2-settings-layout { flex-direction: column; }
+  .v2-page .v2-settings-layout > nav {
+    position: static !important;
+    width: 100% !important;
+    display: flex;
+    overflow-x: auto;
+    gap: 8px;
+  }
+  .v2-settings-layout > nav > div { flex: 0 0 145px; margin-bottom: 0 !important; }
+  .v2-settings-layout > div { width: 100%; }
+  .v2-page .v2-grid-2 > *, .v2-page .v2-section { min-width: 0; }
+  .v2-page form.v2-card > .v2-input { flex-basis: 100% !important; }
+  .v2-page pre { overflow-x: auto; }
+  .v2-page .v2-board { overflow-x: auto; }
+  .v2-root .v2-topbar .v2-theme-switcher { display: none; }
+  .v2-root .v2-topbar .v2-health { font-size: 11px; padding: 4px; }
+  .v2-root footer { flex-wrap: wrap; gap: 12px; }
 }
 
 .v2-page-header {

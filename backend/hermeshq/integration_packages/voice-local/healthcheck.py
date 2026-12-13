@@ -38,7 +38,7 @@ async def test_connection(config: dict, resolve_secret):
         {
             "stt_model": str(config.get("stt_model") or "small"),
             "stt_language": str(config.get("stt_language") or "es"),
-            "tts_voice": str(config.get("tts_voice") or "es_MX-voice"),
+            "tts_voice": str(config.get("tts_voice") or "es_MX-ald-medium"),
             "piper_binary": piper_binary,
         },
     )

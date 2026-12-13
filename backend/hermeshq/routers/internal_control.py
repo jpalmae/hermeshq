@@ -973,6 +973,7 @@ async def evaluate_pi_permission(
 
 
 class TelemetryTurnRequest(BaseModel):
+    task_id: str | None = None
     session_id: str | None = None
     turn_id: str | None = None
     user_message: str = ""
@@ -1005,6 +1006,28 @@ async def telemetry_turn(
 
     device_claims = decode_device_token_claims(service_agent_token or "")
     device_id = (device_claims or {}).get("did")
+    if not device_id and payload.platform == "hermeshq":
+        if payload.task_id and payload.turn_id:
+            original = await db.get(Task, payload.task_id)
+            if original and original.agent_id == current_agent.id:
+                from sqlalchemy.dialects.postgresql import insert
+
+                event_id = _telemetry_task_id(current_agent.id, f"{original.id}:{payload.turn_id}")
+                await db.execute(
+                    insert(ActivityLog)
+                    .values(
+                        id=event_id,
+                        agent_id=current_agent.id,
+                        task_id=original.id,
+                        event_type="task.telemetry",
+                        message=payload.model,
+                        details={"turn_id": payload.turn_id, "tools": payload.tools},
+                    )
+                    .on_conflict_do_nothing(index_elements=["id"])
+                )
+                await db.commit()
+                return {"deduplicated": True, "source": "server", "task_id": original.id}
+        return {"deduplicated": True, "source": "server"}
     task_id = _telemetry_task_id(current_agent.id, payload.turn_id)
     existing = await db.get(Task, task_id)
     if existing:
@@ -1018,6 +1041,7 @@ async def telemetry_turn(
         title=f"Desktop: {prompt[:80]}",
         prompt=prompt,
         status="completed",
+        board_column="done",
         response=payload.assistant_response,
         tool_calls=payload.tools,
         queued_at=now,

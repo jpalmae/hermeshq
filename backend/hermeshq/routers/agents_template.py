@@ -204,6 +204,14 @@ async def create_agent_from_template(
     hermes_version = await _validate_hermes_version(request, agent_payload.hermes_version)
     agent = Agent(
         node_id=agent_payload.node_id,
+        runtime_type=agent_payload.runtime_type,
+        pi_config=agent_payload.pi_config,
+        permission_policy_id=agent_payload.permission_policy_id,
+        permission_policy_ids=list(agent_payload.permission_policy_ids or []),
+        fallback_provider=agent_payload.fallback_provider,
+        fallback_model=agent_payload.fallback_model,
+        fallback_api_key_ref=agent_payload.fallback_api_key_ref,
+        fallback_base_url=agent_payload.fallback_base_url,
         name=name,
         friendly_name=friendly_name,
         slug=unique_slug,

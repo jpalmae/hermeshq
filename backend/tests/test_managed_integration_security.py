@@ -159,7 +159,9 @@ async def test_healthcheck_uses_only_persisted_configuration(monkeypatch) -> Non
 
     result = await run_managed_integration_test(agent, "gamma-app", ["gamma-app"], resolve_secret)
 
-    assert result == (True, "ok", None)
+    assert result[:2] == (True, "ok")
+    assert result[2]["check"] == "provider"
+    assert result[2]["checked_at"]
     assert captured["config"]["api_key_ref"] == "agent-gamma-key"
     assert captured["config"]["base_url"] == "https://public-api.gamma.app/v1.0"
     assert captured["secret"] == "configured-value"

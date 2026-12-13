@@ -134,7 +134,7 @@ export function ScheduledTasksPage() {
   }
 
   async function onApprove(schedule: ScheduledTask) {
-    const zone = schedule.timezone === "UTC" ? "UTC" : t("schedules.chileTime");
+    const zone = schedule.timezone;
     const formato = formatoParaGuardar(schedule.output_format);
     const confirmed = window.confirm(
       t("schedules.approveConfirm", {
@@ -325,7 +325,7 @@ export function ScheduledTasksPage() {
                         <p className="panel-label">{schedule.cron_expression}</p>
                         <p className="mt-1 text-xs text-[var(--success)]">{describeCron(schedule.cron_expression, locale as "en" | "es")}</p>
                         <p className="mt-1 text-xs text-[var(--text-disabled)]">
-                          {schedule.timezone === "UTC" ? "UTC" : t("schedules.chileTime")}
+                          {schedule.timezone}
                         </p>
                         <p className="mt-2 text-xl text-[var(--text-display)]">{schedule.name}</p>
                         {schedule.approval_status === "pending" ? (

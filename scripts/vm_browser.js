@@ -64,10 +64,7 @@ async function entrar(pagina) {
   await usuario.fill(USER);
   await pagina.getByLabel(/Contraseña|Password/i).fill(PASS);
   await pagina.locator("form button[type=submit]").first().click();
-  await pagina.getByText("V2 PREVIEW").first().waitFor({ timeout: 30000 });
-  await pagina.getByText("V2 PREVIEW").first().click();
-  await pagina.waitForURL((u) => u.pathname.startsWith("/v2"), { timeout: 20000 });
-  await pagina.locator('a[href="/v2/board"]').first().click();
+  await pagina.waitForURL((u) => u.pathname === "/v2/board", { timeout: 20000 });
   try {
     await pagina.getByRole("heading", { level: 1, name: /Tablero|Board/ }).waitFor({ timeout: 30000 });
   } catch (error) {
@@ -76,7 +73,7 @@ async function entrar(pagina) {
     console.log("DEPURACION url:", pagina.url(), "| texto:", texto);
     throw error;
   }
-  return "login por el formulario, V2 PREVIEW y enlace Board";
+  return "login por el formulario y vuelta al tablero";
 }
 
 async function esperar(fn, milis, descripcion) {
@@ -133,10 +130,14 @@ async function captura(pagina, nombre) {
   });
   pagina.on("pageerror", (e) => erroresPagina.push(String(e).slice(0, 200)));
   const sockets = [];
+  let eventosTablero = 0;
   pagina.on("websocket", (ws) => {
     const s = { url: ws.url().replace(BASE, ""), errores: 0, recibidos: 0 };
     sockets.push(s);
-    ws.on("framereceived", () => s.recibidos++);
+    ws.on("framereceived", ({payload}) => {
+      s.recibidos++;
+      if (new URL(pagina.url()).pathname === "/v2/board" && String(payload).includes("board.updated")) eventosTablero++;
+    });
     ws.on("socketerror", () => s.errores++);
   });
   pagina.on("response", (r) => {
@@ -260,11 +261,13 @@ async function captura(pagina, nombre) {
   const botonMas = pagina.getByRole("button", { name: T.cargarMas });
   await botonMas.waitFor({ timeout: 20000 });
   const textoBoton = (await botonMas.innerText()).replace(/\s+/g, " ").trim();
-  const antesTope = await pagina.getByText("Tarea tope").count();
+  const tarjetaTope = () => pagina.getByRole("button", { name: /^#1\s+Tarea tope\b/ });
+  const antesTope = await tarjetaTope().count();
   await botonMas.click();
-  await esperar(async () => (await pagina.getByText("Tarea tope").count()) > 0, 15000, "las tareas más antiguas tras cargar más");
+  await esperar(async () => (await tarjetaTope().count()) > 0, 15000, "la tarjeta de «Tarea tope» tras cargar más");
+  const despuesTope = await tarjetaTope().count();
   const total = ((await api("GET", `/board/channels/${masiva.id}/tasks?limit=1`)).datos || {}).total;
-  paso("cargar más cuando el canal supera las 50 tareas", antesTope === 0 && total === 53, `botón «${textoBoton}», total ${total}; «Tarea tope» oculta antes y visible después`);
+  paso("cargar más cuando el canal supera las 50 tareas", antesTope === 0 && despuesTope === 1 && total === 53, `botón «${textoBoton}», total ${total}; tarjeta de «Tarea tope» ${antesTope} → ${despuesTope}`);
   await captura(pagina, "08-paginacion");
 
   await pagina.getByRole("button", { name: new RegExp(nombreCanal) }).click();
@@ -290,7 +293,7 @@ async function captura(pagina, nombre) {
 
   paso(
     "el canal en tiempo real conecta por WebSocket",
-    sockets.length > 0 && sockets.every((s) => s.errores === 0),
+    eventosTablero > 0 && sockets.every((s) => s.errores === 0),
     sockets.map((s) => `${s.url} (${s.recibidos} tramas recibidas${s.errores ? `, ${s.errores} errores` : ""})`).join(" | ") || "ninguno",
   );
   paso("sin errores en la consola del navegador", erroresConsola.length === 0, erroresConsola.slice(0, 4).join(" | "));

@@ -15,7 +15,9 @@ export function findMatchingProvider(
         provider.runtime_provider === runtimeProvider &&
         (provider.base_url ?? "").trim().replace(/\/+$/, "") === normalizedBaseUrl,
     ) ??
-    providers.find((provider) => provider.runtime_provider === runtimeProvider) ??
+    providers.find((provider) => provider.slug === runtimeProvider) ??
+    (providers.filter(p => p.runtime_provider === runtimeProvider).length === 1
+      ? providers.find(p => p.runtime_provider === runtimeProvider) : null) ??
     null
   );
 }

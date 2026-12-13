@@ -1,5 +1,9 @@
 import { Link, NavLink, Outlet } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useContext } from "react";
+import { StreamContext } from "../../hooks/useWebSocket";
+import { useUpdateMyPreferences } from "../../api/auth";
+import { resolveEffectiveThemeMode, resolveThemeMode } from "../../lib/theme";
+import { v2toast } from "../toast";
 
 import { useFleetHealth } from "../../api/dashboard";
 import { useAgents } from "../../api/agents";
@@ -17,44 +21,48 @@ const THEME_LABELS: Record<V2Theme, string> = {
 };
 
 export function V2Shell() {
-  const [theme, setTheme] = useState<V2Theme>(() => {
-    return (localStorage.getItem("v2.theme") as V2Theme) || "enterprise";
-  });
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const es = locale === "es";
+  const stream = useContext(StreamContext);
+  const preferences = useUpdateMyPreferences();
   const { data: branding } = usePublicBranding();
   const appName = branding?.app_name || "HermesHQ";
   const logoUrl = resolveAssetUrl(branding?.logo_url);
   const appShortName = branding?.app_short_name || appName.slice(0, 2);
-  const { data: health } = useFleetHealth();
-  const { data: agents } = useAgents();
+  const metrics = useFleetHealth();
+  const fleet = useAgents();
+  const {data:health} = metrics;
+  const {data:agents} = fleet;
   const currentUser = useSessionStore((state) => state.user);
   const toasts = useV2ToastStore((state) => state.toasts);
   const dismissToast = useV2ToastStore((state) => state.dismiss);
 
-  useEffect(() => {
-    localStorage.setItem("v2.theme", theme);
-  }, [theme]);
+  const admin = currentUser?.role === "admin";
+  const mode = resolveThemeMode(resolveEffectiveThemeMode(branding?.theme_mode,currentUser?.theme_preference));
+  const theme = mode === "dark" ? "slate" : mode === "light" ? "paper" : "enterprise";
+  const unavailable = metrics.isError || fleet.isError || metrics.isPaused || fleet.isPaused;
 
   const errorAgents = (agents ?? []).filter((a) => a.status === "error").length;
   const recentErrors = health?.recent_errors?.length ?? 0;
-  const healthTone = errorAgents > 0 || recentErrors > 0 ? "error" : "success";
-  const healthText = errorAgents > 0
-    ? `${errorAgents} agent${errorAgents > 1 ? "s" : ""} down`
-    : recentErrors > 0
-      ? `${recentErrors} recent errors`
-      : "All systems OK";
+  const healthTone = unavailable || errorAgents > 0 || recentErrors > 0 ? "error" : !health || !agents?.length ? "neutral" : "success";
+  const healthText = unavailable ? (es ? "Datos sin actualizar" : "Data unavailable")
+    : !health || !agents ? t("v2.loading")
+    : !agents.length ? (es ? "Sin agentes" : "No agents")
+    : errorAgents ? `${errorAgents} ${es ? "con error" : "in error"}`
+    : recentErrors ? `${recentErrors} ${es ? "errores recientes" : "recent errors"}`
+    : es ? "Sin errores recientes" : "No recent errors";
 
   const navItems = [
     { to: "/v2", label: t("nav.overview"), end: true },
     { to: "/v2/agents", label: t("nav.agents") },
-    { to: "/v2/builder", label: "✨ Builder" },
-    { to: "/v2/tasks", label: t("nav.tasks") },
+    ...(admin ? [{ to: "/v2/builder", label: es ? "Constructor" : "Builder" }] : []),
+    { to: "/v2/tasks", label: es ? "Ejecuciones" : "Runs" },
     { to: "/v2/board", label: t("nav.board") },
+    { to: "/v2/approvals", label: es ? "Aprobaciones" : "Approvals" },
     { to: "/v2/schedules", label: t("nav.schedules") },
     { to: "/v2/comms", label: t("nav.comms") },
-    { to: "/v2/audit", label: t("nav.audit") },
-    { to: "/v2/users", label: t("nav.users") },
-    { to: "/v2/settings", label: t("nav.settings") },
+    { to: "/v2/audit", label: es ? "Actividad" : "Activity" },
+    ...(admin ? [{ to: "/v2/users", label: t("nav.users") }, { to: "/v2/nodes", label: t("v2.nodes") }, { to: "/v2/settings", label: t("nav.settings") }] : []),
   ];
 
   return (
@@ -69,7 +77,7 @@ export function V2Shell() {
             )}
             {appName}
           </Link>
-          <nav className="v2-nav">
+          <nav className="v2-nav" aria-label={es ? "Principal" : "Main"}>
             {navItems.map((item) => (
               <NavLink
                 key={item.to}
@@ -82,7 +90,7 @@ export function V2Shell() {
               </NavLink>
             ))}
           </nav>
-          <Link to="/v2/agents" className="v2-health" data-tone={healthTone}>
+          <Link to="/v2/agents" className="v2-health" data-tone={healthTone} title={health?.last_updated ? new Date(health.last_updated).toLocaleString() : healthText}>
             <span className="v2-health-dot" />
             {healthText}
           </Link>
@@ -92,26 +100,31 @@ export function V2Shell() {
                 key={t}
                 className="v2-theme-btn"
                 data-active={theme === t}
-                onClick={() => setTheme(t)}
+                  disabled={preferences.isPending || !currentUser}
+                  onClick={() => preferences.mutate({theme_preference: t === "paper" ? "light" : t === "slate" ? "dark" : "enterprise", locale_preference: currentUser?.locale_preference ?? "default"}, {
+                    onSuccess: user => useSessionStore.getState().setUser(user),
+                    onError: () => v2toast.error(es ? "No se guardó el tema" : "Theme not saved"),
+                  })}
               >
                 {THEME_LABELS[t]}
               </button>
             ))}
           </div>
-          <Link to="/v2/account" className="v2-agent-avatar" style={{ width: 30, height: 30, fontSize: 12, textDecoration: "none" }} title="My account">
+          <Link to="/v2/account" className="v2-agent-avatar" style={{ width: 30, height: 30, fontSize: 12, textDecoration: "none" }} title={t("v2.myAccount")} aria-label={t("v2.myAccount")}>
             {(currentUser?.display_name || currentUser?.username || "U").slice(0, 1).toUpperCase()}
           </Link>
         </div>
       </header>
 
       <main className="v2-page">
+        {unavailable && <div role="alert">{healthText} · {health?.last_updated && new Date(health.last_updated).toLocaleString()} <button className="v2-btn" onClick={() => {void metrics.refetch(); void fleet.refetch();}}>{t("v2.retry")}</button></div>}
         <Outlet context={{ theme }} />
       </main>
 
       <footer style={{ borderTop: "1px solid var(--v2-border)", padding: "14px 24px", display: "flex", justifyContent: "space-between", alignItems: "center", maxWidth: 1440, margin: "0 auto" }}>
-        <span style={{ fontSize: 12, color: "var(--v2-text-muted)" }}>{appName}</span>
+        <span style={{ fontSize: 12, color: "var(--v2-text-muted)" }}>{appName} · {stream === "connected" ? (es ? "En vivo" : "Live") : (es ? "Eventos desconectados · consulta periódica" : "Events offline · polling")}</span>
         <div style={{ display: "flex", gap: 16 }}>
-          <Link to="/manual" style={{ fontSize: 12, color: "var(--v2-text-secondary)", textDecoration: "none" }}>{t("nav.manual")}</Link>
+          <Link to="/v2/manual" style={{ fontSize: 12, color: "var(--v2-text-secondary)", textDecoration: "none" }}>{t("nav.manual")}</Link>
           <Link to="/" style={{ fontSize: 12, color: "var(--v2-text-secondary)", textDecoration: "none" }}>V1</Link>
         </div>
       </footer>

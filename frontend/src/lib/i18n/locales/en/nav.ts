@@ -12,6 +12,7 @@ const ns: Record<string, string> = {
   "nav.manual": "Manual",
   "nav.signOut": "Sign out",
   "nav.menu": "Menu",
+  "nav.v2Interface": "Go to V2",
   "nav.close": "Close",
   "nav.expand": "Expand nav",
   "nav.collapse": "Collapse nav",

@@ -61,9 +61,7 @@ async function entrar(pagina) {
   await usuario.fill(USER);
   await pagina.getByLabel(/Contraseña|Password/i).fill(PASS);
   await pagina.locator("form button[type=submit]").first().click();
-  await pagina.getByText("V2 PREVIEW").first().waitFor({ timeout: 30000 });
-  await pagina.getByText("V2 PREVIEW").first().click();
-  await pagina.waitForURL((u) => u.pathname.startsWith("/v2"), { timeout: 20000 });
+  await pagina.waitForURL((u) => u.pathname === "/v2/agents", { timeout: 20000 });
 }
 
 function texto(es, en) {
@@ -94,6 +92,13 @@ async function probar(pagina, herramienta, entrada) {
 (async () => {
   const navegador = await chromium.launch({ channel: "chrome", headless: true });
   const pagina = await navegador.newPage({ viewport: { width: 1400, height: 1000 } });
+  let siguiente = 0;
+  await pagina.route("**/api/**", async (route) => {
+    const inicio = Math.max(siguiente, Date.now());
+    siguiente = inicio + 230;
+    await dormir(inicio - Date.now());
+    await route.continue();
+  });
   try {
     await entrar(pagina);
     const sesion = await api("POST", "/auth/login", { username: USER, password: PASS });
@@ -113,7 +118,7 @@ async function probar(pagina, herramienta, entrada) {
     paso("un agente sin política ve que usa la lista de la instalación y cómo abrir la red", lista && comoAbrir && aviso, `lista de la instalación=${lista} cómo abrirla=${comoAbrir} aviso de simulación=${aviso}`);
 
     await probar(pagina, "terminal", "ls -la");
-    const cargada = await visible(pagina, texto("Este agente tiene cargada esa herramienta.", "This agent has that tool loaded."));
+    const cargada = await visible(pagina, texto("Herramienta configurada. Carga y ejecución sin comprobar.", "Tool configured. Loading and execution unverified."));
     const sinAlerta = (await pagina.locator('[role="alert"]').count()) === 0;
     paso("Probar permiso confirma cuando el agente tiene la herramienta", cargada && sinAlerta, `confirmación=${cargada} sin alerta=${sinAlerta}`);
 
@@ -125,7 +130,7 @@ async function probar(pagina, herramienta, entrada) {
     paso("un agente con política abierta ve la política y sus dominios denegados", porPolitica && nombrePolitica && denegado, `red abierta=${porPolitica} política=${nombrePolitica} .example.com=${denegado}`);
 
     await probar(pagina, "terminal", "ls -la");
-    const alerta = pagina.locator('[role="alert"]').filter({ hasText: /no tiene cargada la herramienta|does not have the tool loaded/ });
+    const alerta = pagina.locator('[role="alert"]').filter({ hasText: /no incluye la herramienta|configuration excludes the tool/ });
     await alerta.waitFor({ timeout: 30000 });
     await pagina.screenshot({ path: `${SHOTS}/03-probar-permiso-sin-herramienta.png`, fullPage: true });
     paso("Probar permiso avisa de que la política lo permite pero la herramienta no está cargada", await alerta.isVisible(), (await alerta.innerText()).slice(0, 140));
@@ -153,7 +158,9 @@ async function probar(pagina, herramienta, entrada) {
     const despliegue = await visible(pagina, texto("Del despliegue", "From the deployment"));
     await pagina.getByLabel(texto("Añadidos desde la interfaz", "Added from the interface")).fill(".example.org");
     await pagina.getByRole("button", { name: texto("Añadir", "Add") }).click();
+    const guardado = pagina.waitForResponse(r=>r.url().endsWith("/settings/egress/extras") && r.request().method()==="PUT");
     await pagina.getByRole("button", { name: texto("Guardar lista", "Save list") }).click();
+    if (!(await guardado).ok()) throw new Error(`Guardar lista: HTTP ${(await guardado).status()}`);
     let con = null;
     for (let i = 0; i < 20 && !con?.includes(".example.org"); i += 1) {
       await dormir(500);

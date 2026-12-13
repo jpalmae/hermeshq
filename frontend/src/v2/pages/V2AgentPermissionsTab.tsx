@@ -13,7 +13,7 @@ import { v2toast, extractErrorMessage } from "../toast";
 import { useI18n } from "../../lib/i18n";
 
 export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { data: policies } = usePermissionPolicies();
   const testPermission = useTestPermission();
   const updateAgent = useUpdateAgent();
@@ -34,6 +34,7 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
   const availablePolicies = (policies ?? []).filter((p) => !assignedIds.includes(p.id));
 
   async function savePolicySets(nextPrimary: string, nextChained: string[]) {
+    setTestResult(null);
     try {
       await updateAgent.mutateAsync({
         agentId: agent.id,
@@ -53,16 +54,18 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
 
   async function handleRemovePolicy(policyId: string) {
     const nextPrimary = policyId === primaryId ? (chainedIds[0] ?? "") : primaryId;
-    const nextChained = chainedIds.filter((id) => id !== policyId);
+    const nextChained = chainedIds.filter((id) => id !== policyId && id !== nextPrimary);
     await savePolicySets(nextPrimary, nextChained);
   }
 
+  const commandTool = ["bash", "terminal"].includes(testTool);
   async function handleTest() {
+    setTestResult(null);
     try {
       const result = await testPermission.mutateAsync({
         agentId: agent.id,
         tool: testTool,
-        input: { command: testInput },
+        input: commandTool ? { command: testInput } : { path: testInput },
       });
       setTestResult(result);
     } catch (e) {
@@ -77,9 +80,9 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
       <section className="v2-card">
         <div className="v2-card-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2 className="v2-card-title">{t("v2.assignedPolicy")}</h2>
-          <Link to={`/v2/settings?tab=permissionPolicies`} className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
+          {isAdmin && <Link to={`/v2/settings?tab=permissionPolicies`} className="v2-btn v2-btn-ghost" style={{ fontSize: 12 }}>
             {t("v2.editPolicy")}
-          </Link>
+          </Link>}
         </div>
         <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           {assignedPolicies.length > 0 ? (
@@ -166,7 +169,7 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
         <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="v2-field">
             <label className="v2-field-label">{t("v2.tool")}</label>
-            <select className="v2-select" value={testTool} onChange={(e) => setTestTool(e.target.value)}>
+            <select aria-label={t("v2.tool")} className="v2-select" value={testTool} disabled={testPermission.isPending} onChange={(e) => {setTestTool(e.target.value); setTestInput(""); setTestResult(null);}}>
               <option value="read">read</option>
               <option value="write">write</option>
               <option value="edit">edit</option>
@@ -179,14 +182,16 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
           </div>
           <div className="v2-field">
             <label className="v2-field-label">{t("v2.input")}</label>
-            <input className="v2-input v2-mono" value={testInput} onChange={(e) => setTestInput(e.target.value)} placeholder={testTool === "bash" ? "rm -rf /tmp" : "/workspace/file.txt"} />
+            <input aria-label={t("v2.input")} className="v2-input v2-mono" value={testInput} disabled={testPermission.isPending} onChange={(e) => {setTestInput(e.target.value); setTestResult(null);}} placeholder={commandTool ? "ls -la" : "/workspace/file.txt"} />
           </div>
-          <button className="v2-btn v2-btn-primary" onClick={() => void handleTest()} disabled={testPermission.isPending}>
+          <button className="v2-btn v2-btn-primary" onClick={() => void handleTest()} disabled={testPermission.isPending || !testInput.trim()}>
             {testPermission.isPending ? t("v2.testing") : t("v2.test")}
           </button>
 
           {testResult ? (
             <div style={{ padding: "12px 16px", borderRadius: 8, background: testResult.allowed ? "var(--v2-success-subtle)" : "var(--v2-danger-subtle)", border: `1px solid ${testResult.allowed ? "var(--v2-success)" : "var(--v2-danger)"}` }}>
+              <code>{testTool} · {testInput}</code>
+              {testResult.tool_loaded == null && <p>{locale === "es" ? "Disponibilidad sin comprobar" : "Availability unverified"}</p>}
               <div style={{ fontSize: 13, fontWeight: 620, color: testResult.allowed ? "var(--v2-success)" : "var(--v2-danger)", marginBottom: 4 }}>
                 {testResult.allowed ? t("v2.allowed") : t("v2.blocked")}
                 {testResult.requires_approval ? ` · ${t("v2.requiresApproval")}` : ""}
@@ -197,7 +202,7 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
               {testResult.policy_name ? (
                 <div style={{ fontSize: 11, color: "var(--v2-text-muted)", marginTop: 4 }}>{t("v2.policy")}: {testResult.policy_name}</div>
               ) : null}
-              {testResult.tool_loaded === false ? (
+              {testResult.tool_loaded === false && testResult.allowed ? (
                 <div role="alert" style={{ fontSize: 12.5, color: "var(--v2-warning)", marginTop: 6 }}>
                   {t("v2.toolNotLoaded")} «{testTool}».
                 </div>
@@ -214,9 +219,9 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
 }
 
 function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const efectivos = useEffectivePermissions(agent.id);
-  const red = efectivos.data?.network;
+  const red = efectivos.isFetching || efectivos.isError ? undefined : efectivos.data?.network;
 
   const descripciones: Record<EffectiveNetworkMode, [string, string, string]> = {
     open: ["v2.networkOpen", "v2.networkOpenDesc", "var(--v2-success)"],
@@ -252,6 +257,8 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
             <p className="v2-field-hint">
               {t("v2.networkSource")}: {politica ?? t("v2.networkSourceInstallation")}
             </p>
+            <p className="v2-field-hint">{locale === "es" ? "Configuración para la próxima ejecución" : "Configuration for the next run"} · {agent.runtime_type ?? "hermes"}: {efectivos.data?.full_access ? (locale === "es" ? "Todas salvo exclusiones" : "All except exclusions") : efectivos.data?.toolsets?.join(", ") || "—"}</p>
+            {!!efectivos.data?.disabled_toolsets?.length && <p className="v2-field-hint">{locale === "es" ? "Exclusiones" : "Excluded"}: {efectivos.data.disabled_toolsets.join(", ")}</p>}
             {dominios.length > 0 ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {dominios.map((dominio) => (
@@ -270,7 +277,7 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
             ) : null}
           </>
         ) : (
-          <div className="v2-skeleton" style={{ height: 72 }} />
+          efectivos.isError ? <button className="v2-btn" onClick={() => void efectivos.refetch()}>{t("v2.retry")}</button> : <div className="v2-skeleton" style={{ height: 72 }} />
         )}
       </div>
     </section>

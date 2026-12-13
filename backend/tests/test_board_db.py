@@ -10,7 +10,7 @@ import pytest
 from conftest import requires_database
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hermeshq.config import Settings
@@ -353,6 +353,27 @@ class TestTareas:
 
 
 class TestAsignador:
+    async def test_acepta_dependencia_mientras_se_asigna_su_predecesora(self, db_session, nodo, admin):
+        agente = await _agente(db_session, nodo, "Agente")
+        canal = await _canal(db_session, admin, [agente])
+        primera = await _tarea(db_session, canal, "Primera", "A")
+        await db_session.commit()
+        original = board_assigner.assign
+
+        async def con_dependencia(*args):
+            async with AsyncSession(db_session.bind, expire_on_commit=False) as otra:
+                await otra.execute(text("SET LOCAL lock_timeout = '1s'"))
+                destino = await otra.get(BoardChannel, canal.id)
+                await board.create_task(otra, destino, title="Segunda", depends_on=[primera.id])
+                await otra.commit()
+            return await original(*args)
+
+        with patch.object(board_assigner, "assign", con_dependencia):
+            assert await board_assigner.assign_ready(db_session, 1)
+        await db_session.commit()
+        assert primera.status == "assigned"
+        assert await board_assigner.assignables(db_session, 10) == []
+
     async def test_reparte_una_por_agente_y_refleja_la_ejecucion(self, db_session, nodo, admin) -> None:
         uno = await _agente(db_session, nodo, "Agente Uno")
         dos = await _agente(db_session, nodo, "Agente Dos")

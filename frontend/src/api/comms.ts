@@ -84,7 +84,7 @@ export function useBroadcast() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (payload: BroadcastPayload) => {
-      const { data } = await apiClient.post("/comms/broadcast", payload);
+      const { data } = await apiClient.post<CommsMessage[]>("/comms/broadcast", payload);
       return data;
     },
     onSuccess: async () => {

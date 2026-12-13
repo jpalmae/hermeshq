@@ -6,6 +6,7 @@ import { useSessionStore } from "../stores/sessionStore";
 const SHAREPOINT_SCOPES = ["Files.Read.All", "Files.ReadWrite.All", "Sites.ReadWrite.All"];
 
 export function AgentM365ScopesPanel({ agentId }: { agentId: string }) {
+  const account = window.location.pathname.startsWith("/v2/") ? "/v2/account" : "/account";
   const token = useSessionStore((s) => s.token);
   const { data: me } = useMe(Boolean(token));
   const isAdmin = me?.role === "admin";
@@ -38,7 +39,7 @@ export function AgentM365ScopesPanel({ agentId }: { agentId: string }) {
       return (
         <p className="text-sm text-[var(--text-secondary)]">
           Los permisos Microsoft 365 son configurados por cada usuario desde{" "}
-          <a href="/account" className="text-[var(--accent)] underline">Mi cuenta</a>.
+          <a href={account} className="text-[var(--accent)] underline">Mi cuenta</a>.
           {" "}Cada usuario asignado a este agente puede elegir qué permisos M365 otorgarle.
         </p>
       );
@@ -46,7 +47,7 @@ export function AgentM365ScopesPanel({ agentId }: { agentId: string }) {
     return (
       <p className="text-sm text-[var(--text-secondary)]">
         Conecta tu cuenta Microsoft 365 en{" "}
-        <a href="/account" className="text-[var(--accent)] underline">Mi cuenta</a>{" "}
+        <a href={account} className="text-[var(--accent)] underline">Mi cuenta</a>{" "}
         para configurar los permisos de este agente.
       </p>
     );
@@ -71,7 +72,7 @@ export function AgentM365ScopesPanel({ agentId }: { agentId: string }) {
     return (
       <p className="text-sm text-[var(--text-secondary)]">
         No tienes permisos M365 disponibles. Reconecta tu cuenta en{" "}
-        <a href="/account" className="text-[var(--accent)] underline">Mi cuenta</a>{" "}
+        <a href={account} className="text-[var(--accent)] underline">Mi cuenta</a>{" "}
         con los permisos necesarios.
       </p>
     );

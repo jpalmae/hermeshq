@@ -17,4 +17,4 @@ class AgentMessage(TimestampMixin, Base):
     message_type: Mapped[str] = mapped_column(String(20), default="direct")
     content: Mapped[str] = mapped_column(Text)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSON, default=dict)
-    status: Mapped[str] = mapped_column(String(20), default="delivered")
+    status: Mapped[str] = mapped_column(String(20), default="recorded")

@@ -19,6 +19,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { MfaVerifyPage } from "./pages/MfaVerifyPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
+import { StreamContext, useWebSocket } from "./hooks/useWebSocket";
 
 const AgentDetailPage = lazy(() => import("./pages/AgentDetailPage").then(m => ({ default: m.AgentDetailPage })));
 const AgentsPage = lazy(() => import("./pages/AgentsPage").then(m => ({ default: m.AgentsPage })));
@@ -45,6 +46,7 @@ const V2SettingsPage = lazy(() => import("./v2/pages/V2SettingsPage").then(m => 
 const V2UsersPage = lazy(() => import("./v2/pages/V2UsersPage").then(m => ({ default: m.V2UsersPage })));
 const V2MyAccountPage = lazy(() => import("./v2/pages/V2MyAccountPage").then(m => ({ default: m.V2MyAccountPage })));
 const V2AuditPage = lazy(() => import("./v2/pages/V2AuditPage").then(m => ({ default: m.V2AuditPage })));
+const V2ApprovalsPage = lazy(() => import("./v2/pages/V2ApprovalsPage").then(m => ({ default: m.V2ApprovalsPage })));
 const V2NodesPage = lazy(() => import("./v2/pages/V2NodesPage").then(m => ({ default: m.V2NodesPage })));
 const V2BuilderPage = lazy(() => import("./v2/pages/V2BuilderPage").then(m => ({ default: m.V2BuilderPage })));
 const V3Shell = lazy(() => import("./v3/components/V3Shell").then(m => ({ default: m.V3Shell })));
@@ -63,6 +65,7 @@ function PageFallback() {
 
 export default function App() {
   const location = useLocation();
+  const {connectionState} = useWebSocket();
   const token = useSessionStore((state) => state.token);
   const setSession = useSessionStore((state) => state.setSession);
   const setUser = useSessionStore((state) => state.setUser);
@@ -156,7 +159,11 @@ export default function App() {
     );
   }
 
+  const from = (location.state as {from?: string} | null)?.from;
+  const validFrom = from?.startsWith("/") && !from.startsWith("//") && from !== "/login" ? from : null;
+  const destination = validFrom && validFrom !== "/" ? validFrom : "/v2";
   return (
+    <StreamContext.Provider value={connectionState}>
     <I18nProvider locale={effectiveLocale}>
       <ErrorBoundary resetKey={location.pathname}>
         <Routes>
@@ -185,10 +192,12 @@ export default function App() {
             <Route path="schedules" element={<Suspense fallback={<PageFallback />}><V2SchedulesPage /></Suspense>} />
             <Route path="comms" element={<Suspense fallback={<PageFallback />}><V2CommsPage /></Suspense>} />
             <Route path="audit" element={<Suspense fallback={<PageFallback />}><V2AuditPage /></Suspense>} />
+            <Route path="approvals" element={<Suspense fallback={<PageFallback />}><V2ApprovalsPage /></Suspense>} />
             <Route path="nodes" element={<Suspense fallback={<PageFallback />}><V2NodesPage /></Suspense>} />
             <Route path="users" element={<Suspense fallback={<PageFallback />}><V2UsersPage /></Suspense>} />
             <Route path="settings" element={<Suspense fallback={<PageFallback />}><V2SettingsPage /></Suspense>} />
             <Route path="account" element={<Suspense fallback={<PageFallback />}><V2MyAccountPage /></Suspense>} />
+            <Route path="manual" element={<Suspense fallback={<PageFallback />}><ManualPage /></Suspense>} />
           </Route>
           <Route path="/v3" element={<Suspense fallback={<PageFallback />}><V3Shell /></Suspense>}>
             <Route index element={<Suspense fallback={<PageFallback />}><V3Dashboard /></Suspense>} />
@@ -196,9 +205,12 @@ export default function App() {
             <Route path="agents/:agentId" element={<Suspense fallback={<PageFallback />}><V3AgentDetailPage /></Suspense>} />
             <Route path="tasks" element={<Suspense fallback={<PageFallback />}><V3TasksPage /></Suspense>} />
           </Route>
+          <Route path="/login" element={<Navigate to={destination} replace />} />
+          <Route path="/mfa-verify" element={<Navigate to={destination} replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </ErrorBoundary>
     </I18nProvider>
+    </StreamContext.Provider>
   );
 }

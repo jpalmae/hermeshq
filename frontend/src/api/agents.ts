@@ -86,6 +86,7 @@ export function useUpdateAgent() {
       });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["skills", "agent", variables.agentId] });
+      void queryClient.invalidateQueries({ queryKey: ["effective-permissions", variables.agentId] });
     },
   });
 }
@@ -93,50 +94,12 @@ export function useUpdateAgent() {
 export function useDeleteAgent() {
   const queryClient = useQueryClient();
   return useMutation({
-    onMutate: async (agentId) => {
-      await queryClient.cancelQueries({ queryKey: ["agents"] });
-      await queryClient.cancelQueries({ queryKey: ["agents", agentId] });
-
-      const previousAgents = queryClient.getQueryData<Agent[]>(["agents"]) ?? [];
-      const removedAgent = previousAgents.find((agent) => agent.id === agentId) ?? null;
-
-      queryClient.setQueryData<Agent[]>(
-        ["agents"],
-        previousAgents.filter((agent) => agent.id !== agentId),
-      );
-      queryClient.setQueryData(["agents", agentId], null);
-
-      return { previousAgents, removedAgent };
-    },
     mutationFn: async (agentId: string) => {
-      try {
-        await apiClient.delete(`/agents/${agentId}`);
-      } catch (error) {
-        if (axios.isAxiosError(error) && (error.response?.status === 404 || !error.response)) {
-          return agentId;
-        }
-        throw error;
-      }
+      await apiClient.delete(`/agents/${agentId}`);
       return agentId;
     },
-    onError: (_error, _agentId, context) => {
-      if (context?.previousAgents) {
-        queryClient.setQueryData(["agents"], context.previousAgents);
-      }
-      if (context?.removedAgent) {
-        queryClient.setQueryData(["agents", context.removedAgent.id], context.removedAgent);
-      }
-    },
-    onSuccess: async (agentId) => {
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ["agents"] });
-      await queryClient.invalidateQueries({ queryKey: ["agents", agentId] });
-      await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      await queryClient.invalidateQueries({ queryKey: ["tasks"] });
-      await queryClient.invalidateQueries({ queryKey: ["logs"] });
-    },
-    onSettled: async (_, __, agentId) => {
-      await queryClient.invalidateQueries({ queryKey: ["agents"] });
-      await queryClient.invalidateQueries({ queryKey: ["agents", agentId] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       await queryClient.invalidateQueries({ queryKey: ["tasks"] });
       await queryClient.invalidateQueries({ queryKey: ["logs"] });
@@ -144,16 +107,15 @@ export function useDeleteAgent() {
   });
 }
 
-export function useAgentAction(path: "start" | "stop" | "restart") {
+export function useAgentAction(path: "start" | "stop" | "restart" | "restore") {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (agentId: string) => {
       const { data } = await apiClient.post<Agent>(`/agents/${agentId}/${path}`);
       return data;
     },
-    onSuccess: async (_, agentId) => {
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["agents"] });
-      await queryClient.invalidateQueries({ queryKey: ["agents", agentId] });
       await queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       await queryClient.invalidateQueries({ queryKey: ["tasks"] });
     },

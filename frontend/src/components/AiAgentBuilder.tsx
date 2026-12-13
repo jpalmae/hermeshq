@@ -290,7 +290,7 @@ export function AiAgentBuilder({ onClose, onCreated }: Props) {
             to="/v2/agents"
             className="rounded-lg px-4 py-2 text-sm text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]"
           >
-            ← {t("agents.title")}
+            ← {t("nav.agents")}
           </Link>
         )}
       </div>

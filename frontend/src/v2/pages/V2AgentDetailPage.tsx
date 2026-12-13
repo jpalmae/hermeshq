@@ -1,8 +1,9 @@
 import { FormEvent, useMemo, useRef, useState, useEffect } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { useAgent, useAgentAction, useUpdateAgent, useDeleteAgent } from "../../api/agents";
 import { useProviders } from "../../api/providers";
+import { apiClient } from "../../api/client";
 import { useSecrets } from "../../api/secrets";
 import { useHermesVersions } from "../../api/hermesVersions";
 import { useLogs } from "../../api/logs";
@@ -15,6 +16,7 @@ import { AgentSkillsPanel } from "../../components/AgentSkillsPanel";
 import { AgentTerminal } from "../../components/AgentTerminal";
 import { WorkspacePanel } from "../../components/WorkspacePanel";
 import { MarkdownText } from "../../components/MarkdownText";
+import { TaskFiles } from "../../components/ExecutionResult";
 import { useSessionStore } from "../../stores/sessionStore";
 import { v2toast, extractErrorMessage } from "../toast";
 import { V2AgentIntegrationsTab } from "./V2AgentIntegrationsTab";
@@ -48,13 +50,15 @@ function severityTone(severity: string): "error" | "warn" | "info" | "neutral" {
 }
 
 export function V2AgentDetailPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const es = locale === "es";
   const { agentId = "" } = useParams();
   const navigate = useNavigate();
   const { data: agent, isLoading } = useAgent(agentId);
-  const { data: tasks } = useTasks(agentId);
+  const { data: tasks, isError:tasksError, refetch:reloadTasks } = useTasks(agentId);
   const startAgent = useAgentAction("start");
   const stopAgent = useAgentAction("stop");
+  const restoreAgent = useAgentAction("restore");
   const updateAgent = useUpdateAgent();
   const deleteAgent = useDeleteAgent();
   const createTask = useCreateTask();
@@ -64,8 +68,11 @@ export function V2AgentDetailPage() {
   const { data: secrets } = useSecrets(isAdmin);
   const { data: hermesVersions } = useHermesVersions(isAdmin);
 
-  const [tab, setTab] = useState<DetailTab>("conversation");
+  const [params, setParams] = useSearchParams();
   const [prompt, setPrompt] = useState("");
+  const [file,setFile]=useState<File>();
+  const [uploading,setUploading]=useState(false);
+  const fileInput=useRef<HTMLInputElement>(null);
   const feedRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(true);
 
@@ -75,8 +82,10 @@ export function V2AgentDetailPage() {
   const { data: runtimeLedger } = useRuntimeLedger(agentId);
 
   const sortedTasks = useMemo(
-    () => [...(tasks ?? [])].sort((a, b) => new Date(a.queued_at).getTime() - new Date(b.queued_at).getTime()),
-    [tasks],
+    () => (tasks ?? []).filter(({metadata:m}) => m?.conversation && !m.board_task_id && !m.scheduled_task_id &&
+      (!m.source || m.source === "agent_conversation" || m.source === "web") &&
+      (!m.thread_user_id || m.thread_user_id === currentUser?.id)).reverse(),
+    [tasks,currentUser?.id],
   );
 
   useEffect(() => {
@@ -116,23 +125,34 @@ export function V2AgentDetailPage() {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!prompt.trim() || !agent) return;
+    if (!prompt.trim() || !agent || uploading || createTask.isPending || startAgent.isPending) return;
     const text = prompt.trim();
-    setPrompt("");
+    setUploading(true);
     try {
+      const attachments=[];
+      if(file) {
+        const body=new FormData();
+        body.append("file",file);
+        const {data}=await apiClient.post(`/agents/${agent.id}/attachments`,body);
+        attachments.push(data);
+      }
       if (agent.status !== "running") {
         await startAgent.mutateAsync(agent.id);
       }
       await createTask.mutateAsync({
         agent_id: agent.id,
         prompt: text,
-        metadata: { conversation: true, thread_id: `console_${agent.id}` },
+        metadata: { conversation: true, source:"agent_conversation", attachments },
       });
+      setPrompt("");
+      setFile(undefined);
+      if(fileInput.current)fileInput.current.value="";
       nearBottomRef.current = true;
       v2toast.success(t("v2.messageSent"));
     } catch (error) {
-      setPrompt(text);
       v2toast.error(extractErrorMessage(error, t("v2.sendFailed")));
+    } finally {
+      setUploading(false);
     }
   }
 
@@ -158,7 +178,7 @@ export function V2AgentDetailPage() {
   async function handleRestore() {
     if (!agent) return;
     try {
-      await updateAgent.mutateAsync({ agentId: agent.id, payload: { is_archived: false } });
+      await restoreAgent.mutateAsync(agent.id);
       v2toast.success(t("v2.agentRestored", { name }));
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.restoreFailed")));
@@ -201,6 +221,7 @@ export function V2AgentDetailPage() {
     { id: "ledger", label: t("v2.ledger") },
     { id: "activity", label: t("v2.activity") },
   ];
+  const tab = TABS.find(item => item.id === params.get("tab"))?.id ?? "conversation";
 
   return (
     <div>
@@ -228,7 +249,7 @@ export function V2AgentDetailPage() {
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           {agent.is_archived ? (
-            <button className="v2-btn v2-btn-secondary" onClick={() => void handleRestore()} disabled={updateAgent.isPending}>
+            isAdmin && <button className="v2-btn v2-btn-secondary" onClick={() => void handleRestore()} disabled={restoreAgent.isPending}>
               {t("v2.restore")}
             </button>
           ) : isRunning ? (
@@ -260,7 +281,8 @@ export function V2AgentDetailPage() {
         {TABS.map((t) => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
+            aria-pressed={tab === t.id}
+            onClick={() => setParams({tab:t.id})}
             style={{
               padding: "9px 14px",
               fontSize: 13,
@@ -281,6 +303,21 @@ export function V2AgentDetailPage() {
       </div>
 
       {tab === "conversation" ? (
+        <>
+        <div style={{display:"flex", gap:10, flexWrap:"wrap", marginBottom:12}}>
+          <Link to={`/v2/tasks?agent=${agent.id}`} className="v2-btn v2-btn-secondary">{es ? "Todas las ejecuciones" : "All runs"}</Link>
+          <Link to="/v2/approvals" className="v2-btn v2-btn-secondary">{es ? "Aprobaciones" : "Approvals"}</Link>
+          <Link to={`/v2/schedules?agentId=${agent.id}`} className="v2-btn v2-btn-secondary">{t("v2.schedules")}</Link>
+          {isAdmin && !agent.is_archived && <button className="v2-btn v2-btn-secondary" disabled={startAgent.isPending || createTask.isPending} onClick={async ()=>{
+            if (!isRunning && !window.confirm(es ? "¿Iniciar el agente y enviar una prueba al modelo?" : "Start this agent and send a test to the model?")) return;
+            try {
+              if (!isRunning) await startAgent.mutateAsync(agent.id);
+              const task = await createTask.mutateAsync({agent_id:agent.id,title:es ? "Prueba del modelo" : "Model check",prompt:"Respond only with MODEL_OK. Do not use tools."});
+              navigate(`/v2/tasks?task=${task.id}`);
+            } catch (error) {v2toast.error(extractErrorMessage(error));}
+          }}>{es ? "Probar modelo" : "Test model"}</button>}
+          {isAdmin && !agent.api_key_ref && <span className="v2-field-hint">{es ? "Sin clave asignada al agente. Verifica las credenciales del proveedor en Configuración." : "No agent key selected. Check provider credentials in Settings."}</span>}
+        </div>
         <section className="v2-card" style={{ display: "flex", flexDirection: "column", height: "62vh" }}>
           <div className="v2-card-header">
             <h2 className="v2-card-title">{t("v2.conversation")}</h2>
@@ -294,7 +331,8 @@ export function V2AgentDetailPage() {
             className="v2-chat"
             style={{ flex: 1, overflowY: "auto", padding: 16 }}
           >
-            {sortedTasks.length === 0 ? (
+            {tasksError && <button className="v2-btn" onClick={()=>void reloadTasks()}>{t("v2.retry")}</button>}
+            {!tasksError && sortedTasks.length === 0 ? (
               <div className="v2-empty" style={{ margin: "auto" }}>
                 <p className="v2-empty-title">{t("v2.noMessagesYet")}</p>
                 <p className="v2-empty-text">{t("v2.sendFirstMessage")} {name}.</p>
@@ -304,14 +342,15 @@ export function V2AgentDetailPage() {
                 const items = [
                   <div key={`${task.id}-u`} className="v2-chat-msg" data-role="user">
                     {task.prompt}
+                    <TaskFiles task={task} input/>
                     <div className="v2-chat-meta">
                       <span>{new Date(task.queued_at).toLocaleString()}</span>
-                      <span>{task.status}</span>
+                      <Link to={`/v2/tasks?task=${task.id}`}>{task.metadata?.resultado_incompleto ? (es ? "Parcial" : "Partial") : task.status} ↗</Link>
                     </div>
                   </div>,
                 ];
                 const response = task.response || task.error_message || (task.status === "running" ? t("v2.runningLoading") : task.status === "queued" ? t("v2.queued") : "");
-                if (response) {
+                if (response || Array.isArray(task.metadata?.response_attachments)) {
                   items.push(
                     <div key={`${task.id}-a`} className="v2-chat-msg" data-role={task.status === "failed" ? "system" : "assistant"}>
                       {task.status === "failed" ? (
@@ -333,10 +372,11 @@ export function V2AgentDetailPage() {
                       ) : (
                         <>
                           <MarkdownText>{response}</MarkdownText>
+                          <TaskFiles task={task}/>
                           <div className="v2-chat-meta">
                             <span>{task.completed_at ? new Date(task.completed_at).toLocaleString() : ""}</span>
                             <span className="v2-pill" data-tone={taskTone(task.status)} style={{ fontSize: 10 }}>
-                              {task.status}
+                              {task.metadata?.resultado_incompleto ? (es ? "Parcial" : "Partial") : task.status}
                             </span>
                           </div>
                         </>
@@ -349,18 +389,28 @@ export function V2AgentDetailPage() {
             )}
           </div>
           <form onSubmit={handleSubmit} style={{ padding: 12, borderTop: "1px solid var(--v2-border)", display: "flex", gap: 10 }}>
+            <input type="file" ref={fileInput} hidden onChange={e=>setFile(e.target.files?.[0])}/>
+            <button type="button" className="v2-btn v2-btn-secondary" disabled={uploading || agent.is_archived} onClick={()=>{
+              if(file && fileInput.current) {
+                fileInput.current.value="";
+                setFile(undefined);
+              } else fileInput.current?.click();
+            }}>{file ? `${file.name} ×` : es ? "Adjuntar" : "Attach"}</button>
             <input
               className="v2-input"
+              aria-label={t("v2.messageNamePlaceholder", { name })}
+              disabled={uploading || agent.is_archived}
               style={{ flex: 1 }}
               placeholder={t("v2.messageNamePlaceholder", { name })}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
             />
-            <button type="submit" className="v2-btn v2-btn-primary" disabled={createTask.isPending || !prompt.trim()}>
-              {t("v2.send")}
+            <button type="submit" className="v2-btn v2-btn-primary" disabled={agent.is_archived || uploading || startAgent.isPending || createTask.isPending || !prompt.trim()}>
+              {isRunning ? t("v2.send") : es ? "Iniciar y enviar" : "Start and send"}
             </button>
           </form>
         </section>
+        </>
       ) : null}
 
       {tab === "config" ? (
@@ -517,7 +567,7 @@ export function V2AgentDetailPage() {
                     </td>
                     <td style={{ maxWidth: 380 }}>
                       <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {log.message ?? "—"}
+                        {log.task_id ? <Link to={`/v2/tasks?task=${log.task_id}`}>{log.message || log.task_id} ↗</Link> : log.message ?? "—"}
                       </div>
                     </td>
                     <td>

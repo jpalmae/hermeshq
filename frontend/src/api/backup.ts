@@ -34,6 +34,7 @@ export function useCreateInstanceBackup() {
     mutationFn: async (payload: InstanceBackupCreateRequest) => {
       const response = await apiClient.post("/backup/create", payload, {
         responseType: "blob",
+        timeout: 300_000,
       });
       const filename =
         parseDispositionFilename(response.headers["content-disposition"]) ?? "hermeshq-backup.zip";
@@ -55,6 +56,7 @@ export function useValidateInstanceBackup() {
         formData.append("passphrase", passphrase);
       }
       const { data } = await apiClient.post<InstanceBackupValidation>("/backup/validate", formData, {
+        timeout: 300_000,
         headers: { "Content-Type": "multipart/form-data" },
       });
       return data;
@@ -78,6 +80,7 @@ export function useRestoreInstanceBackup() {
       formData.append("passphrase", passphrase);
       formData.append("mode", mode);
       const { data } = await apiClient.post<InstanceBackupRestoreResult>("/backup/restore", formData, {
+        timeout: 300_000,
         headers: { "Content-Type": "multipart/form-data" },
       });
       return data;

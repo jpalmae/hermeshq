@@ -3,13 +3,14 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { apiClient } from "./client";
 import type { ActivityLogPage } from "../types/api";
 
-export function useLogs(agentId?: string, limit = 100, query = "") {
+export function useLogs(agentId?: string, limit = 100, query = "", taskId?:string) {
   const normalizedQuery = query.trim();
   return useInfiniteQuery({
-    queryKey: ["logs", agentId ?? "all", limit, normalizedQuery],
+    queryKey: ["logs", agentId ?? "all", limit, normalizedQuery,taskId],
     initialPageParam: null as { before_created_at: string; before_id: string } | null,
     queryFn: async ({ pageParam }) => {
       const params: Record<string, string | number> = { limit };
+      if(taskId)params.task_id=taskId;
       if (agentId) {
         params.agent_id = agentId;
       }

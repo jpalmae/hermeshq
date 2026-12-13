@@ -1155,6 +1155,13 @@ class AgentSupervisor:
             task.cancel_requested_at = None
             task.attempt_count += 1
             task.started_at = now
+            schedule_id = (task.metadata_json or {}).get("scheduled_task_id")
+            if schedule_id and (task.metadata_json or {}).get("manual_trigger"):
+                from hermeshq.models.scheduled_task import ScheduledTask
+
+                schedule = await session.get(ScheduledTask, schedule_id)
+                if schedule and schedule.agent_id == task.agent_id:
+                    schedule.last_run = now
             task.completed_at = None
             task.error_message = None
             task.messages_json = []

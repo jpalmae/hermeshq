@@ -8,6 +8,7 @@ import { usePermissionPolicies } from "../../api/permissionPolicies";
 import { AgentAvatar } from "../../components/AgentAvatar";
 import { v2toast, extractErrorMessage } from "../toast";
 import { useI18n } from "../../lib/i18n";
+import { findMatchingProvider } from "../../lib/providers";
 
 export function V2AgentConfigTab({
   agent,
@@ -61,12 +62,15 @@ export function V2AgentConfigTab({
     { key: "web_extract", label: t("v2.webExtract") },
   ];
 
-  const agentProvider =
-    providers.find((p) => p.runtime_provider === provider && (p.available_models ?? []).length > 0) ??
-    providers.find((p) => p.runtime_provider === agent.provider && (p.available_models ?? []).length > 0) ??
-    providers.find((p) => p.slug === agent.provider);
+  const [primarySlug, setPrimarySlug] = useState<string>();
+  const [fallbackSlug, setFallbackSlug] = useState<string>();
+  const agentProvider = primarySlug === undefined ? findMatchingProvider(providers, agent.provider, agent.base_url)
+    : providers.find(p => p.slug === primarySlug);
   const availableModels = agentProvider?.available_models ?? [];
-  const fbProviderDef = providers.find((p) => p.runtime_provider === fbProvider && (p.available_models ?? []).length > 0);
+  const fbProviderDef = fallbackSlug === undefined ? findMatchingProvider(providers, agent.fallback_provider, agent.fallback_base_url)
+    : providers.find(p => p.slug === fallbackSlug);
+  const compatible = (preset: ProviderDefinition | null | undefined, current: string | null | undefined) =>
+    secrets.filter(s => s.name === current || !s.provider || !preset || s.provider === preset.slug);
 
   async function handleAvatarUpload(file: File | null) {
     if (!file) return;
@@ -174,16 +178,16 @@ export function V2AgentConfigTab({
             </div>
           </div>
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.friendlyName")}</label>
-            <input className="v2-input" value={friendlyName} onChange={(e) => setFriendlyName(e.target.value)} disabled={!isAdmin} />
+            <label htmlFor="config-name" className="v2-field-label">{t("v2.friendlyName")}</label>
+            <input id="config-name" className="v2-input" value={friendlyName} onChange={(e) => setFriendlyName(e.target.value)} disabled={!isAdmin} />
           </div>
           <div className="v2-field">
             <label className="v2-field-label">{t("v2.slug")}</label>
             <input className="v2-input v2-mono" value={agent.slug} disabled />
           </div>
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.description")}</label>
-            <input className="v2-input" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} />
+            <label htmlFor="config-description" className="v2-field-label">{t("v2.description")}</label>
+            <input id="config-description" className="v2-input" value={description} onChange={(e) => setDescription(e.target.value)} disabled={!isAdmin} />
           </div>
         </div>
       </section>
@@ -192,59 +196,60 @@ export function V2AgentConfigTab({
         <div className="v2-card-header"><h2 className="v2-card-title">{t("v2.modelProvider")}</h2></div>
         <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.provider")}</label>
+            <label htmlFor="config-provider" className="v2-field-label">{t("v2.provider")}</label>
             <select
+              id="config-provider"
               className="v2-select"
-              value={provider}
+              value={agentProvider?.slug ?? ""}
               onChange={(e) => {
-                const newProvider = e.target.value;
-                setProvider(newProvider);
-                const p = providers.find((pr) => pr.runtime_provider === newProvider);
-                if (p) {
-                  if (p.default_model) setCustomModel(p.default_model);
-                  if (p.base_url) setBaseUrl(p.base_url);
-                }
+                const p = providers.find(pr => pr.slug === e.target.value);
+                setPrimarySlug(p?.slug);
+                setProvider(p?.runtime_provider ?? agent.provider);
+                setCustomModel(p ? p.default_model || p.available_models?.[0] || "" : agent.model);
+                setBaseUrl(p ? p.base_url ?? "" : agent.base_url ?? "");
+                setApiKeyRef(p ? "" : agent.api_key_ref ?? "");
+                setUseProviderDefault(p ? false : agent.use_provider_default);
               }}
               disabled={!isAdmin}
             >
               <option value="">{agent.provider} ({t("v2.current")})</option>
               {providers.filter((p) => p.enabled).map((p) => (
-                <option key={p.slug} value={p.runtime_provider}>
+                <option key={p.slug} value={p.slug}>
                   {p.name}
                 </option>
               ))}
             </select>
           </div>
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.useProviderDefault")}</label>
-            <select className="v2-select" value={useProviderDefault ? "true" : "false"} onChange={(e) => setUseProviderDefault(e.target.value === "true")} disabled={!isAdmin}>
+            <label htmlFor="config-use-default" className="v2-field-label">{t("v2.useProviderDefault")}</label>
+            <select id="config-use-default" className="v2-select" value={useProviderDefault ? "true" : "false"} onChange={(e) => setUseProviderDefault(e.target.value === "true")} disabled={!isAdmin}>
               <option value="true">{t("v2.yes")}</option>
               <option value="false">{t("v2.noCustom")}</option>
             </select>
           </div>
           {!useProviderDefault ? (
             <div className="v2-field">
-              <label className="v2-field-label">{t("v2.model")}</label>
+              <label htmlFor="config-model" className="v2-field-label">{t("v2.model")}</label>
               {availableModels.length > 0 ? (
-                <select className="v2-select" value={customModel} onChange={(e) => setCustomModel(e.target.value)} disabled={!isAdmin}>
+                <select id="config-model" className="v2-select" value={customModel} onChange={(e) => setCustomModel(e.target.value)} disabled={!isAdmin}>
                   {!availableModels.includes(customModel) && customModel ? <option value={customModel}>{customModel} ({t("v2.current")})</option> : null}
                   {availableModels.map((m) => <option key={m} value={m}>{m}</option>)}
                 </select>
               ) : (
-                <input className="v2-input" value={customModel} onChange={(e) => setCustomModel(e.target.value)} disabled={!isAdmin} />
+                <input id="config-model" className="v2-input" value={customModel} onChange={(e) => setCustomModel(e.target.value)} disabled={!isAdmin} />
               )}
             </div>
           ) : null}
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.apiKey")}</label>
-            <select className="v2-select" value={apiKeyRef} onChange={(e) => setApiKeyRef(e.target.value)} disabled={!isAdmin}>
+            <label htmlFor="config-key" className="v2-field-label">{t("v2.apiKey")}</label>
+            <select id="config-key" className="v2-select" value={apiKeyRef} onChange={(e) => setApiKeyRef(e.target.value)} disabled={!isAdmin}>
               <option value="">{t("v2.none")}</option>
-              {secrets.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+              {compatible(agentProvider, apiKeyRef).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
             </select>
           </div>
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.baseUrl")}</label>
-            <input className="v2-input v2-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} disabled={!isAdmin}
+            <label htmlFor="config-url" className="v2-field-label">{t("v2.baseUrl")}</label>
+            <input id="config-url" className="v2-input v2-mono" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} disabled={!isAdmin}
               placeholder={agentProvider?.base_url ?? "https://api.example.com/v1"} />
           </div>
         </div>
@@ -254,8 +259,8 @@ export function V2AgentConfigTab({
         <div className="v2-card-header"><h2 className="v2-card-title">{t("v2.systemPrompt")}</h2></div>
         <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
           <div className="v2-field">
-            <label className="v2-field-label">{t("v2.systemPrompt")}</label>
-            <textarea className="v2-textarea" rows={8} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} disabled={!isAdmin}
+            <label htmlFor="config-prompt" className="v2-field-label">{t("v2.systemPrompt")}</label>
+            <textarea id="config-prompt" className="v2-textarea" rows={8} value={systemPrompt} onChange={(e) => setSystemPrompt(e.target.value)} disabled={!isAdmin}
               placeholder={t("v2.systemPromptPrompt")} />
           </div>
         </div>
@@ -324,10 +329,17 @@ export function V2AgentConfigTab({
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 14 }}>
             <div className="v2-field">
-              <label className="v2-field-label">{t("v2.provider")}</label>
-              <select className="v2-select" value={fbProvider} onChange={(e) => setFbProvider(e.target.value)} disabled={!isAdmin}>
+              <label htmlFor="fallback-provider" className="v2-field-label">{t("v2.provider")}</label>
+              <select id="fallback-provider" className="v2-select" value={fbProviderDef?.slug ?? ""} onChange={(e) => {
+                const p = providers.find(pr => pr.slug === e.target.value);
+                setFallbackSlug(e.target.value);
+                setFbProvider(p?.runtime_provider ?? "");
+                setFbBaseUrl(p?.base_url ?? "");
+                setFbModel(p?.default_model ?? "");
+                setFbKeyRef("");
+              }} disabled={!isAdmin}>
                 <option value="">{t("v2.none")}</option>
-                {providers.filter((p) => p.enabled).map((p) => <option key={p.slug} value={p.runtime_provider}>{p.name}</option>)}
+                {providers.filter((p) => p.enabled).map((p) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
               </select>
             </div>
             <div className="v2-field">
@@ -345,7 +357,7 @@ export function V2AgentConfigTab({
               <label className="v2-field-label">{t("v2.apiKeyShort")}</label>
               <select className="v2-select" value={fbKeyRef} onChange={(e) => setFbKeyRef(e.target.value)} disabled={!isAdmin || !fbProvider}>
                 <option value="">{t("v2.none")}</option>
-                {secrets.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+                {compatible(fbProviderDef, fbKeyRef).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
               </select>
             </div>
             <div className="v2-field">
@@ -365,28 +377,31 @@ export function V2AgentConfigTab({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 14 }}>
             {AUX_TASKS.map((task) => {
               const entry = auxDraft[task.key] ?? { provider: null, model: null, api_key_ref: null, base_url: null };
-              const auxProv = providers.find((p) => p.runtime_provider === entry.provider && (p.available_models ?? []).length > 0);
+              const auxProv = findMatchingProvider(providers, entry.provider, entry.base_url);
               return (
                 <div key={task.key} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div className="v2-field-label">{task.label}</div>
                   <select
                     className="v2-select"
-                    value={entry.provider ?? ""}
-                    onChange={(e) => setAuxDraft((prev) => ({
-                      ...prev,
-                      [task.key]: { ...entry, provider: e.target.value || null },
-                    }))}
+                    aria-label={`${task.label} · ${t("v2.provider")}`}
+                    value={auxProv?.slug ?? ""}
+                    onChange={(e) => {
+                      const p = providers.find(pr => pr.slug === e.target.value);
+                      setAuxDraft(prev => ({ ...prev, [task.key]: {provider: p?.runtime_provider ?? null,
+                        model: p?.default_model ?? null, base_url: p?.base_url ?? null, api_key_ref: null} }));
+                    }}
                     disabled={!isAdmin}
                   >
                     <option value="">{t("v2.useDefault")}</option>
                     {providers.filter((p) => p.enabled).map((p) => (
-                      <option key={p.slug} value={p.runtime_provider}>{p.name}</option>
+                      <option key={p.slug} value={p.slug}>{p.name}</option>
                     ))}
                   </select>
                   {entry.provider ? (
                     <>
                       <select
                         className="v2-select"
+                        aria-label={`${task.label} · ${t("v2.model")}`}
                         value={entry.model ?? ""}
                         onChange={(e) => setAuxDraft((prev) => ({
                           ...prev,
@@ -401,6 +416,7 @@ export function V2AgentConfigTab({
                       </select>
                       <select
                         className="v2-select"
+                        aria-label={`${task.label} · ${t("v2.apiKey")}`}
                         value={entry.api_key_ref ?? ""}
                         onChange={(e) => setAuxDraft((prev) => ({
                           ...prev,
@@ -409,7 +425,7 @@ export function V2AgentConfigTab({
                         disabled={!isAdmin}
                       >
                         <option value="">{t("v2.defaultKey")}</option>
-                        {secrets.map((s) => (
+                        {compatible(auxProv,entry.api_key_ref).map((s) => (
                           <option key={s.name} value={s.name}>{s.name}</option>
                         ))}
                       </select>
@@ -481,9 +497,9 @@ export function V2AgentConfigTab({
             {updateAgent.isPending ? t("v2.saving") : t("v2.saveAll")}
           </button>
         ) : null}
-        <Link to={`/agents/${agent.id}`} className="v2-btn v2-btn-ghost" style={{ fontSize: 12.5 }}>
-          {t("v2.openClassicView")}
-        </Link>
+        {isAdmin && <Link to="/v2/settings?tab=providers" className="v2-btn v2-btn-ghost">
+          {t("v2.providersTab")}
+        </Link>}
       </div>
     </div>
   );

@@ -229,11 +229,11 @@ class HermesInstallationManager:
     _VOICE_PRESET_DEFAULTS = {
         "es": {
             "edge_voice": "es-MX-JorgeNeural",
-            "local_voice": "es_MX-voice",
+            "local_voice": "es_MX-ald-medium",
         },
         "en": {
             "edge_voice": "en-US-GuyNeural",
-            "local_voice": "en_US-voice",
+            "local_voice": "en_US-lessac-medium",
         },
     }
 

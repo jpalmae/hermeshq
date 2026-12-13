@@ -60,7 +60,6 @@ export function MfaVerifyPage() {
       sessionStorage.removeItem("hermeshq.mfa_email_mask");
       // Set session and redirect
       setSession(data.access_token, null);
-      navigate("/", { replace: true });
     } catch (err: unknown) {
       const msg = extractErrorMessage(err);
       setError(msg || t("mfa.invalidCode"));

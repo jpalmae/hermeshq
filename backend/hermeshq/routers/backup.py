@@ -26,6 +26,12 @@ def _cleanup_path(path: Path) -> None:
         path.unlink()
 
 
+async def _store_upload(file: UploadFile, path: Path) -> None:
+    with path.open("wb") as output:
+        while data := await file.read(1024 * 1024):
+            output.write(data)
+
+
 @router.post("/create")
 async def create_instance_backup(
     payload: InstanceBackupCreateRequest,
@@ -56,7 +62,7 @@ async def validate_instance_backup(
     suffix = Path(file.filename or "backup.zip").suffix or ".zip"
     temp_path = Path(tempfile.NamedTemporaryFile(prefix="hermeshq-validate-", suffix=suffix, delete=False).name)
     try:
-        temp_path.write_bytes(await file.read())
+        await _store_upload(file, temp_path)
         return await request.app.state.instance_backup_service.validate_backup_archive(temp_path, passphrase)
     finally:
         _cleanup_path(temp_path)
@@ -73,7 +79,7 @@ async def restore_instance_backup(
     suffix = Path(file.filename or "backup.zip").suffix or ".zip"
     temp_path = Path(tempfile.NamedTemporaryFile(prefix="hermeshq-restore-", suffix=suffix, delete=False).name)
     try:
-        temp_path.write_bytes(await file.read())
+        await _store_upload(file, temp_path)
         return await request.app.state.instance_backup_service.start_restore_job(
             temp_path,
             passphrase,

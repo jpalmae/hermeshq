@@ -48,6 +48,10 @@ def permisos_efectivos(agent: object, policy: PermissionPolicy | None) -> dict:
         getattr(agent, "enabled_toolsets", None),
         getattr(agent, "disabled_toolsets", None),
     )
+    is_pi = getattr(agent, "runtime_type", None) == "pi"
+    if is_pi:
+        habilitados = (getattr(agent, "pi_config", None) or {}).get("tools", ["read", "bash", "edit"])
+        deshabilitados = []
     return {
         "network": {
             "mode": modo,
@@ -57,7 +61,7 @@ def permisos_efectivos(agent: object, policy: PermissionPolicy | None) -> dict:
         },
         "toolsets": habilitados,
         "disabled_toolsets": deshabilitados,
-        "full_access": not habilitados,
+        "full_access": not is_pi and not habilitados,
     }
 
 
@@ -66,6 +70,10 @@ _TOOLSET_DE_HERRAMIENTA = {"terminal": "terminal", "bash": "terminal", "shell": 
 
 def herramienta_cargada(agent: object, tool_name: str) -> bool | None:
     """None when the tool has no known toolset; otherwise whether the runtime loads it for this agent."""
+    if getattr(agent, "runtime_type", None) == "pi":
+        return tool_name.strip().lower() in (getattr(agent, "pi_config", None) or {}).get(
+            "tools", ["read", "bash", "edit"]
+        )
     toolset = _TOOLSET_DE_HERRAMIENTA.get(tool_name.strip().lower()) or (
         "file" if tool_name.strip().lower() in {"read", "write", "edit", "grep", "find", "ls"} else None
     )

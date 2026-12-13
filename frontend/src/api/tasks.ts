@@ -3,16 +3,29 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { apiClient } from "./client";
 import type { Task, TaskBoardUpdate } from "../types/api";
 
-export function useTasks(agentId?: string) {
+export const BOARD_COLUMNS = ["inbox", "planned", "running", "blocked", "review", "done", "failed"];
+export const PAGE_SIZE = 100;
+
+export function useTasks(agentId?: string, page?: number) {
   return useQuery({
-    queryKey: ["tasks", agentId ?? "all"],
+    queryKey: ["tasks", agentId ?? "all", page ?? "recent"],
     queryFn: async () => {
       const { data } = await apiClient.get<Task[]>("/tasks", {
-        params: agentId ? { agent_id: agentId } : undefined,
+        params: {agent_id: agentId || undefined, ...(page === undefined ? {} : {limit:PAGE_SIZE+1,offset:page*PAGE_SIZE})},
       });
       return data;
     },
     refetchInterval: 5000,
+  });
+}
+
+export function useTaskDetail(id: string | null) {
+  return useQuery({
+    queryKey: ["task",id],
+    enabled: !!id,
+    queryFn: async () => (await apiClient.get<Task>(`/tasks/${id}`)).data,
+    refetchInterval: q => TERMINAL_STATUSES.has(q.state.data?.status ?? "") ? false : 3000,
+    retry: false,
   });
 }
 

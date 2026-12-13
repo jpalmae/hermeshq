@@ -54,7 +54,7 @@ async def send_message(
     if payload.message_type == "delegate":
         metadata = {k: v for k, v in (payload.metadata or {}).items() if k != "callback_delivery"}
         payload = payload.model_copy(update={"metadata": metadata})
-    message = await request.app.state.comms_router.send_message(payload)
+    message = await request.app.state.comms_router.send_message(payload, sender_user_id=current_user.id)
     if payload.message_type == "delegate" and message.task_id:
         async with request.app.state.supervisor.session_factory() as session:
             agent = await session.get(Agent, payload.to_agent_id)

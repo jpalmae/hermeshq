@@ -75,23 +75,62 @@ export function formatoParaGuardar(texto: string | null | undefined): string | n
 }
 
 /** Lo que se aprueba es exactamente lo que se vio: prompt, horario y formato (el backend rechaza un formato distinto). */
-export function cuerpoDeAprobacion(schedule: Pick<ScheduledTask, "cron_expression" | "prompt" | "output_format">) {
+type Approval = Pick<ScheduledTask, "cron_expression" | "prompt" | "output_format" | "definition_version"> &
+  Partial<Pick<ScheduledTask, "timezone" | "updated_at">> & { destinations?: string[] };
+
+export function cuerpoDeAprobacion(schedule: Approval) {
   return {
     cron_expression: schedule.cron_expression,
     prompt: schedule.prompt,
     output_format: formatoParaGuardar(schedule.output_format),
+    timezone: schedule.timezone,
+    definition_version: schedule.definition_version,
+    updated_at: schedule.updated_at,
+    destinations: schedule.destinations,
   };
 }
 
 export function useApproveScheduledTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (schedule: Pick<ScheduledTask, "id" | "cron_expression" | "prompt" | "output_format">) => {
-      const { data } = await apiClient.post<ScheduledTask>(`/scheduled-tasks/${schedule.id}/approve`, cuerpoDeAprobacion(schedule));
+    mutationFn: async (schedule: Approval & { id: string }) => {
+      const { data } = await apiClient.post<ScheduledTask>(
+        `/scheduled-tasks/${schedule.id}/approve`,
+        cuerpoDeAprobacion(schedule),
+      );
       return data;
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["scheduled-tasks"] });
     },
+  });
+}
+
+export interface ScheduleActivity {
+  owner: string | null;
+  destinations: string[];
+  choices: { id: string; label: string }[];
+  delivery_key_id: string | null;
+  runs: {
+    id: string;
+    status: string;
+    expected: string | null;
+    queued: string;
+    started: string | null;
+    finished: string | null;
+    notifications: { status: string; created: string; received: string | null }[];
+  }[];
+  skipped: { at: string; reason: string; expected: string | null }[];
+}
+
+export async function getScheduleActivity(id: string) {
+  return (await apiClient.get<ScheduleActivity>(`/scheduled-tasks/${id}/activity`)).data;
+}
+
+export function useSetScheduleDestination(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (key: string) => apiClient.patch(`/scheduled-tasks/${id}`, { delivery_key_id: key || null }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["scheduled-tasks"] }),
   });
 }

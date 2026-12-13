@@ -31,10 +31,15 @@ class ScheduledTaskApprove(BaseModel):
     cron_expression: str
     prompt: str
     output_format: str | None = None
+    timezone: str | None = None
+    definition_version: int | None = None
+    updated_at: datetime | None = None
+    destinations: list[str] | None = None
 
 
 class ScheduledTaskRead(ORMModel):
     id: str
+    execution_task_id: str | None = None
     agent_id: str
     name: str
     cron_expression: str
