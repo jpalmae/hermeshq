@@ -57,7 +57,7 @@ export function AppShell() {
 
   const navItems = user?.role === "admin"
     ? [
-        { to: "/", label: "Overview", icon: resumenIcon },
+        { to: "/v1", label: "Overview", icon: resumenIcon },
         { to: "/agents", label: "Agents", icon: agenteIcon },
         { to: "/tasks", label: "Tasks", icon: tareasIcon },
         { to: "/schedules", label: "Schedules", icon: programacionesIcon },
@@ -68,7 +68,7 @@ export function AppShell() {
         { to: "/audit", label: "Audit", icon: configuracionIcon },
       ]
     : [
-        { to: "/", label: "Overview", icon: resumenIcon },
+        { to: "/v1", label: "Overview", icon: resumenIcon },
         { to: "/agents", label: "Agents", icon: agenteIcon },
         { to: "/tasks", label: "Tasks", icon: tareasIcon },
         { to: "/schedules", label: "Schedules", icon: programacionesIcon },
@@ -84,7 +84,7 @@ export function AppShell() {
     <div className={`app-shell-nav-content flex flex-col ${collapsed ? "gap-6" : "gap-4"}`}>
 
       {/* Brand */}
-      <Link to="/" className="block">
+      <Link to="/v1" className="block">
         {!collapsed && (
           <p className="panel-label">{t("shell.nodeControl", { appName })}</p>
         )}
@@ -119,7 +119,7 @@ export function AppShell() {
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === "/"}
+            end={item.to === "/v1"}
             onClick={() => setMobileNavOpen(false)}
             className={({ isActive }) =>
               `app-shell-nav-link flex items-center ${collapsed ? "justify-center" : "justify-between"} py-2 text-sm uppercase tracking-[0.12em] ${

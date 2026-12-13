@@ -417,19 +417,6 @@
     transform: none;
   }
 
-  :root[data-theme="enterprise"] .login-provider-button {
-    min-height: 3.3rem;
-    padding-inline: 1rem;
-  }
-
-  :root[data-theme="enterprise"] .login-provider-status {
-    color: var(--text-disabled);
-    font-size: 0.72rem;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
   :root[data-theme="enterprise"] .panel-button-primary:hover {
     filter: brightness(1.03);
   }
@@ -701,8 +688,6 @@
   :root[data-theme="enterprise"] .nodes-page,
   :root[data-theme="enterprise"] .account-profile-card,
   :root[data-theme="enterprise"] .account-security-card,
-  :root[data-theme="enterprise"] .login-access-card,
-  :root[data-theme="enterprise"] .login-hero,
   :root[data-theme="enterprise"] .settings-shell,
   :root[data-theme="enterprise"] .manual-sidebar,
   :root[data-theme="enterprise"] .manual-quickstart,
@@ -945,42 +930,6 @@
     border-bottom-color: color-mix(in srgb, var(--border) 88%, transparent);
   }
 
-  :root[data-theme="enterprise"] .login-page {
-    background:
-      radial-gradient(circle at top right, rgba(79, 140, 255, 0.14), transparent 22rem),
-      radial-gradient(circle at bottom left, rgba(34, 50, 70, 0.4), transparent 18rem),
-      linear-gradient(180deg, #09111c 0%, #07101a 100%);
-  }
-
-  :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .login-page {
-    background:
-      radial-gradient(circle at top right, rgba(140, 99, 255, 0.24), transparent 22rem),
-      radial-gradient(circle at bottom left, rgba(70, 137, 200, 0.16), transparent 18rem),
-      linear-gradient(180deg, #0d1328 0%, #0b1020 100%);
-  }
-
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .login-page {
-    background:
-      radial-gradient(circle at top left, rgba(70, 137, 200, 0.18), transparent 22rem),
-      radial-gradient(circle at bottom right, rgba(70, 137, 200, 0.1), transparent 18rem),
-      linear-gradient(180deg, #edf3fa 0%, #f5f7fa 58%, #ffffff 100%);
-  }
-
-  :root[data-theme="enterprise"] .login-hero {
-    position: relative;
-    overflow: hidden;
-    border-radius: 1.3rem;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.018), transparent 18%),
-      linear-gradient(180deg, rgba(79, 140, 255, 0.045), transparent 42%),
-      color-mix(in srgb, var(--surface) 96%, transparent);
-    box-shadow:
-      0 18px 42px rgba(0, 0, 0, 0.24),
-      inset 0 1px 0 rgba(255, 255, 255, 0.022);
-  }
-
-  :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .login-hero,
-  :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .login-access-card,
   :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .app-shell-sidebar,
   :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .settings-shell,
   :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .manual-sidebar {
@@ -990,8 +939,6 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.03);
   }
 
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .login-hero,
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .login-access-card,
   :root[data-theme="light"][data-brand-theme="sixmanager-light"] .app-shell-sidebar,
   :root[data-theme="light"][data-brand-theme="sixmanager-light"] .settings-shell,
   :root[data-theme="light"][data-brand-theme="sixmanager-light"] .manual-sidebar {
@@ -1006,24 +953,12 @@
     backdrop-filter: blur(14px);
   }
 
-  :root[data-theme="enterprise"] .login-hero::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background:
-      radial-gradient(circle at top right, rgba(99, 163, 255, 0.1), transparent 30%),
-      linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.01));
-    pointer-events: none;
-  }
-
-  :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .login-hero::after,
   :root[data-theme="enterprise"][data-brand-theme="sixmanager"] .settings-shell::after {
     background:
       radial-gradient(circle at top right, rgba(140, 99, 255, 0.24), transparent 30%),
       linear-gradient(180deg, transparent, rgba(255, 255, 255, 0.012));
   }
 
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .login-hero::after,
   :root[data-theme="light"][data-brand-theme="sixmanager-light"] .settings-shell::after {
     background:
       radial-gradient(circle at top right, rgba(70, 137, 200, 0.2), transparent 30%),
@@ -1156,8 +1091,7 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.66);
   }
 
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .panel-button-secondary,
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .login-provider-button {
+  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .panel-button-secondary {
     border-color: color-mix(in srgb, var(--brand-strong) 12%, var(--border));
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(246, 249, 252, 0.88)),
@@ -1165,8 +1099,7 @@
     color: var(--brand-strong);
   }
 
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .panel-button-secondary:hover,
-  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .login-provider-button:hover:not(:disabled) {
+  :root[data-theme="light"][data-brand-theme="sixmanager-light"] .panel-button-secondary:hover {
     border-color: color-mix(in srgb, var(--accent) 44%, var(--border-visible));
     background:
       linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(237, 243, 250, 0.94)),

@@ -2,12 +2,13 @@ import { Link, NavLink, Outlet } from "react-router-dom";
 import { useContext } from "react";
 import { StreamContext } from "../../hooks/useWebSocket";
 import { useUpdateMyPreferences } from "../../api/auth";
-import { resolveEffectiveThemeMode, resolveThemeMode } from "../../lib/theme";
+import { resolveEffectiveThemeMode, useV2Theme } from "../../lib/theme";
 import { v2toast } from "../toast";
 
 import { useFleetHealth } from "../../api/dashboard";
 import { useAgents } from "../../api/agents";
-import { usePublicBranding, resolveAssetUrl } from "../../api/settings";
+import { usePublicBranding } from "../../api/settings";
+import { V2Brand } from "./V2Brand";
 import { useI18n } from "../../lib/i18n";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useV2ToastStore } from "../toast";
@@ -27,8 +28,6 @@ export function V2Shell() {
   const preferences = useUpdateMyPreferences();
   const { data: branding } = usePublicBranding();
   const appName = branding?.app_name || "HermesHQ";
-  const logoUrl = resolveAssetUrl(branding?.logo_url);
-  const appShortName = branding?.app_short_name || appName.slice(0, 2);
   const metrics = useFleetHealth();
   const fleet = useAgents();
   const {data:health} = metrics;
@@ -38,8 +37,7 @@ export function V2Shell() {
   const dismissToast = useV2ToastStore((state) => state.dismiss);
 
   const admin = currentUser?.role === "admin";
-  const mode = resolveThemeMode(resolveEffectiveThemeMode(branding?.theme_mode,currentUser?.theme_preference));
-  const theme = mode === "dark" ? "slate" : mode === "light" ? "paper" : "enterprise";
+  const theme = useV2Theme(resolveEffectiveThemeMode(branding?.theme_mode,currentUser?.theme_preference));
   const unavailable = metrics.isError || fleet.isError || metrics.isPaused || fleet.isPaused;
 
   const errorAgents = (agents ?? []).filter((a) => a.status === "error").length;
@@ -70,12 +68,7 @@ export function V2Shell() {
       <header className="v2-topbar">
         <div className="v2-topbar-inner">
           <Link to="/v2" className="v2-brand">
-            {logoUrl ? (
-              <img src={logoUrl} alt={appName} style={{ height: 24, maxWidth: 140, objectFit: "contain", borderRadius: 4 }} />
-            ) : (
-              <span className="v2-brand-mark">{appShortName.slice(0, 1)}</span>
-            )}
-            {appName}
+            <V2Brand data={branding} />
           </Link>
           <nav className="v2-nav" aria-label={es ? "Principal" : "Main"}>
             {navItems.map((item) => (
@@ -125,7 +118,7 @@ export function V2Shell() {
         <span style={{ fontSize: 12, color: "var(--v2-text-muted)" }}>{appName} · {stream === "connected" ? (es ? "En vivo" : "Live") : (es ? "Eventos desconectados · consulta periódica" : "Events offline · polling")}</span>
         <div style={{ display: "flex", gap: 16 }}>
           <Link to="/v2/manual" style={{ fontSize: 12, color: "var(--v2-text-secondary)", textDecoration: "none" }}>{t("nav.manual")}</Link>
-          <Link to="/" style={{ fontSize: 12, color: "var(--v2-text-secondary)", textDecoration: "none" }}>V1</Link>
+          <Link to="/v1" style={{ fontSize: 12, color: "var(--v2-text-secondary)", textDecoration: "none" }}>V1</Link>
         </div>
       </footer>
 

@@ -152,7 +152,7 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/mfa-verify" element={<MfaVerifyPage />} />
-            <Route path="*" element={<Navigate to="/login" state={{ from: location.pathname + location.search }} replace />} />
+            <Route path="*" element={<Navigate to="/login" state={{ from: location.pathname + location.search + location.hash }} replace />} />
           </Routes>
         </ErrorBoundary>
       </I18nProvider>
@@ -168,7 +168,7 @@ export default function App() {
       <ErrorBoundary resetKey={location.pathname}>
         <Routes>
           <Route element={<AppShell />}>
-            <Route path="/" element={<Suspense fallback={<PageFallback />}><DashboardPage /></Suspense>} />
+            <Route path="/v1" element={<Suspense fallback={<PageFallback />}><DashboardPage /></Suspense>} />
             <Route path="/agents" element={<Suspense fallback={<PageFallback />}><AgentsPage /></Suspense>} />
             <Route path="/agents/:agentId" element={<Suspense fallback={<PageFallback />}><AgentDetailPage /></Suspense>} />
             <Route path="/builder" element={<Suspense fallback={<PageFallback />}><BuilderPage /></Suspense>} />
@@ -207,7 +207,8 @@ export default function App() {
           </Route>
           <Route path="/login" element={<Navigate to={destination} replace />} />
           <Route path="/mfa-verify" element={<Navigate to={destination} replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/" element={<Navigate to={{ pathname: "/v2", search: location.search, hash: location.hash }} replace />} />
+          <Route path="*" element={<Navigate to="/v2" replace />} />
         </Routes>
       </ErrorBoundary>
     </I18nProvider>
