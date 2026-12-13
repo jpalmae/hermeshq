@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, false, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, load_only
 
 from hermeshq.core.security import (
     ensure_agent_access,
@@ -19,7 +19,10 @@ from hermeshq.database import get_db_session
 from hermeshq.models.conversation_thread import ConversationThread
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
+from hermeshq.schemas.delivery import DeliveryRead
 from hermeshq.schemas.task import TaskBoardUpdate, TaskCreate, TaskListRead, TaskQueueStateRead, TaskRead
+from hermeshq.services.agent_diagnostics import MODEL_PROMPT, model_settings
+from hermeshq.services.delivery import list_deliveries
 from hermeshq.services.metadata_cliente import metadata_cliente_segura
 from hermeshq.services.task_board import is_valid_board_column, next_board_order, runtime_status_to_board_column
 from hermeshq.services.task_visibility import execution_clause, task_visibility_clause, task_visible_to_user
@@ -75,8 +78,14 @@ async def create_task(
         raise HTTPException(status_code=400, detail="Archived agents cannot receive new tasks")
     payload_data = payload.model_dump()
     metadata = metadata_cliente_segura(payload_data.pop("metadata", None))
+    if payload.metadata.get("model_check") is True:
+        if not is_admin(current_user):
+            raise HTTPException(status_code=403, detail="Administrator required for a model check")
+        if payload.prompt != MODEL_PROMPT or payload.system_override or metadata:
+            raise HTTPException(status_code=422, detail="Invalid model check")
+        metadata["model_check"] = (await model_settings(db, agent)).revision
     metadata["thread_user_id"] = current_user.id
-    inferred_conversation = (payload.title or "").strip() == "Chat message"
+    inferred_conversation = not metadata.get("model_check") and (payload.title or "").strip() == "Chat message"
     if inferred_conversation and not metadata.get("conversation"):
         metadata["conversation"] = True
         metadata.setdefault("source", "agent_conversation")
@@ -129,18 +138,38 @@ async def create_task(
     return TaskRead.model_validate(task)
 
 
+@router.get("/{task_id}/deliveries")
+async def task_deliveries(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[DeliveryRead]:
+    task = await _ensure_visible(
+        db,
+        current_user,
+        await db.get(Task, task_id, options=[load_only(Task.agent_id, Task.created_by_user_id, Task.metadata_json)]),
+    )
+    return await list_deliveries(
+        db, task.agent_id, None if is_admin(current_user) else current_user.id, task_ids=[task_id]
+    )
+
+
+async def _ensure_visible(db: AsyncSession, current_user: User, task: Task | None) -> Task:
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    await ensure_agent_access(db, current_user, task.agent_id)
+    if not is_admin(current_user) and not task_visible_to_user(task, current_user.id):
+        raise HTTPException(status_code=403, detail="Access denied")
+    return task
+
+
 @router.get("/{task_id}", response_model=TaskRead)
 async def get_task(
     task_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> TaskRead:
-    task = await db.get(Task, task_id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    await ensure_agent_access(db, current_user, task.agent_id)
-    if not is_admin(current_user) and not task_visible_to_user(task, current_user.id):
-        raise HTTPException(status_code=403, detail="Access denied")
+    task = await _ensure_visible(db, current_user, await db.get(Task, task_id))
     return TaskRead.model_validate(task)
 
 

@@ -3,6 +3,7 @@ import type { Task } from "../types/api";
 import { apiClient } from "../api/client";
 import { useI18n } from "../lib/i18n";
 import { v2toast } from "../v2/toast";
+import { DeliveryHistory } from "../v2/components/DeliveryHistory";
 import { MarkdownText } from "./MarkdownText";
 
 export function TaskFiles({ task, input = false }: { task: Task; input?: boolean }) {
@@ -87,6 +88,7 @@ export function ExecutionResult({ task }: { task: Task }) {
         {task.error_message && <p role="alert">{task.error_message}</p>}
         {task.response && <MarkdownText>{task.response}</MarkdownText>}
         <TaskFiles task={task} />
+        <DeliveryHistory key={task.id} taskId={task.id} />
         {!!task.tool_calls?.length && (
           <details>
             <summary>

@@ -4,25 +4,29 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from hermeshq.core.security import ensure_agent_access, get_current_user, require_admin
+from hermeshq.core.security import ensure_agent_access, get_current_user, is_admin, require_admin
 from hermeshq.database import get_db_session
 from hermeshq.models.agent import Agent
 from hermeshq.models.messaging_channel import MessagingChannel
 from hermeshq.models.node import Node
 from hermeshq.models.user import User
-from hermeshq.routers.agents_shared import _serialize_agent
+from hermeshq.routers.agents_shared import _load_enabled_integration_slugs, _serialize_agent
 from hermeshq.schemas.agent import AgentModeUpdate, AgentRead
+from hermeshq.schemas.delivery import DeliveryRead
+from hermeshq.schemas.diagnostics import AgentDiagnostics
 from hermeshq.schemas.permission_policy import (
     EffectivePermissionsRead,
     PermissionTestRequest,
     PermissionTestResult,
 )
+from hermeshq.services.agent_diagnostics import diagnostics
 from hermeshq.services.audit import extract_ip, record_audit
+from hermeshq.services.delivery import list_deliveries
 from hermeshq.services.egress_policy import herramienta_cargada, permisos_efectivos
 
 logger = logging.getLogger(__name__)
@@ -206,3 +210,28 @@ async def get_effective_permissions(
     agent = await ensure_agent_access(db, current_user, agent_id)
     policy = await request.app.state.permission_enforcer.get_policy(agent)
     return EffectivePermissionsRead(**permisos_efectivos(agent, policy))
+
+
+@router.get("/{agent_id}/diagnostics")
+async def get_diagnostics(
+    agent_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> AgentDiagnostics:
+    agent = await ensure_agent_access(db, current_user, agent_id)
+    return await diagnostics(db, agent, current_user, request.app.state, await _load_enabled_integration_slugs(db))
+
+
+@router.get("/{agent_id}/deliveries")
+async def get_deliveries(
+    agent_id: str,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=25, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[DeliveryRead]:
+    await ensure_agent_access(db, current_user, agent_id)
+    return await list_deliveries(
+        db, agent_id, None if is_admin(current_user) else current_user.id, offset=offset, limit=limit
+    )

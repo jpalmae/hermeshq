@@ -30,6 +30,7 @@ from hermeshq.models.password_reset import PasswordResetToken
 from hermeshq.models.permission_policy import PermissionPolicy
 from hermeshq.models.provider import ProviderDefinition
 from hermeshq.models.public_chat import (
+    DeliveryTrace,
     PublicChatApiKey,
     PublicChatMessage,
     PublicChatNotification,
@@ -80,6 +81,7 @@ __all__ = [
     "PasswordResetToken",
     "PermissionPolicy",
     "ProviderDefinition",
+    "DeliveryTrace",
     "PublicChatApiKey",
     "PublicChatMessage",
     "PublicChatNotification",

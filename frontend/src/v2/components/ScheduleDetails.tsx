@@ -4,16 +4,27 @@ import { Link } from "react-router-dom";
 import { apiClient } from "../../api/client";
 import { getScheduleActivity, useSetScheduleDestination } from "../../api/scheduledTasks";
 import { useI18n } from "../../lib/i18n";
+import { useSessionStore } from "../../stores/sessionStore";
 import { isValidCron } from "../../lib/cron";
+import { DeliveryItem } from "./DeliveryHistory";
 
-export function SchedulePreview({ cron, zone, onChange }: { cron: string; zone: string; onChange: (z: string) => void }) {
+export function SchedulePreview({
+  cron,
+  zone,
+  onChange,
+}: {
+  cron: string;
+  zone: string;
+  onChange: (z: string) => void;
+}) {
   const { locale } = useI18n();
   const es = locale === "es";
   const [preview, setPreview] = useState(false);
   const dates = useQuery({
     queryKey: ["cron-preview", cron, zone],
     enabled: preview && isValidCron(cron) && !!zone,
-    queryFn: async () => (await apiClient.get<string[]>("/scheduled-tasks/preview", { params: { cron, timezone: zone } })).data,
+    queryFn: async () =>
+      (await apiClient.get<string[]>("/scheduled-tasks/preview", { params: { cron, timezone: zone } })).data,
     retry: false,
   });
   return (
@@ -56,10 +67,11 @@ export function ScheduleHistory({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
   const { locale, t } = useI18n();
   const es = locale === "es";
+  const userId = useSessionStore((s) => s.user?.id);
   const history = useQuery({
-    queryKey: ["scheduled-tasks", "activity", id],
+    queryKey: ["scheduled-tasks", "activity", id, userId],
     queryFn: () => getScheduleActivity(id),
-    enabled: open,
+    enabled: open && !!userId,
     refetchInterval: open ? 10000 : false,
   });
   const info = history.data;
@@ -105,31 +117,49 @@ export function ScheduleHistory({ id }: { id: string }) {
                 ? "Ejecución manual desde la web: resultado aquí, sin aviso al chat."
                 : "Manual web runs return results here without a chat notification."}
             </p>
-            {!info.runs.length && !info.skipped.length && <p>{es ? "Sin ejecuciones registradas." : "No runs recorded."}</p>}
+            {!info.runs.length && !info.skipped.length && (
+              <p>{es ? "Sin ejecuciones registradas." : "No runs recorded."}</p>
+            )}
             {info.runs.map((run) => (
               <article key={run.id} style={{ marginTop: 12 }}>
                 <Link to={`/v2/tasks?task=${run.id}`}>
                   {date(run.queued)} · {run.status} ↗
                 </Link>
                 <p>
-                  {es ? "Prevista" : "Expected"}: {date(run.expected)} · {es ? "Inicio" : "Start"}: {date(run.started)} ·{" "}
-                  {es ? "Fin" : "End"}: {date(run.finished)}
+                  {es ? "Prevista" : "Expected"}: {date(run.expected)} · {es ? "Inicio" : "Start"}: {date(run.started)}{" "}
+                  · {es ? "Fin" : "End"}: {date(run.finished)}
                 </p>
-                {!run.notifications.length && <p>{es ? "Sin entrega registrada" : "No delivery recorded"}</p>}
-                {run.notifications.map((n, index) => (
-                  <p key={index}>
-                    {date(n.received || n.created)} ·{" "}
-                    {n.status === "delivered"
-                      ? es
-                        ? "Recogido por el canal · sin acuse de lectura"
-                        : "Received by channel · no read receipt"
-                      : n.status === "pending"
-                        ? es
-                          ? "Pendiente de entrega"
-                          : "Pending delivery"
-                        : n.status}
-                  </p>
-                ))}
+                {run.deliveries?.length ? (
+                  run.deliveries.map((d) => <DeliveryItem key={d.id} item={d} />)
+                ) : (
+                  <>
+                    {!run.notifications.length && (
+                      <p>
+                        {run.manual_web
+                          ? es
+                            ? "Manual · sin aviso al chat"
+                            : "Manual · no chat notification"
+                          : es
+                            ? "Sin entrega registrada"
+                            : "No delivery recorded"}
+                      </p>
+                    )}
+                    {run.notifications.map((n, index) => (
+                      <p key={index}>
+                        {date(n.received || n.created)} ·{" "}
+                        {n.status === "delivered"
+                          ? es
+                            ? "Recogido por el canal · sin acuse de lectura"
+                            : "Received by channel · no read receipt"
+                          : n.status === "pending"
+                            ? es
+                              ? "Pendiente de entrega"
+                              : "Pending delivery"
+                            : n.status}
+                      </p>
+                    ))}
+                  </>
+                )}
               </article>
             ))}
             {info.skipped.map((s) => (

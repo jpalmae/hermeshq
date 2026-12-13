@@ -210,7 +210,11 @@ class EnqueueNotificationTests(unittest.IsolatedAsyncioTestCase):
         ):
             session = _session(schedule, user, keys)
             self.assertEqual(await enqueue_schedule_notification(session, _task(), success=True, summary="x"), 0)
-            session.add.assert_not_called()
+            if keys:
+                session.add.assert_not_called()
+            else:
+                self.assertEqual(session.add.call_count, 1)
+                self.assertEqual(session.add.call_args.args[0].failure, "no_destination")
 
     async def test_never_raises_into_the_task(self):
         session = MagicMock()
@@ -290,7 +294,10 @@ class NotificationEndpointTests(unittest.IsolatedAsyncioTestCase):
         request = self._request(api_key=SimpleNamespace(id="k1"))
         notification = self._notification()
         db = MagicMock()
-        db.get = AsyncMock(return_value=notification)
+        trace = SimpleNamespace(events={})
+        db.get = AsyncMock(
+            side_effect=lambda model, *args, **kwargs: trace if model.__name__ == "DeliveryTrace" else notification
+        )
         db.commit = AsyncMock()
         first = await public_chat.acknowledge_notification("n1", request, "key", db)
         self.assertTrue(first["acknowledged"])

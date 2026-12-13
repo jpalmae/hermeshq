@@ -92,3 +92,22 @@ class PublicChatNotification(Base):
     recipient_external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     recipient_aad_object_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     origin: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class DeliveryTrace(Base):
+    __tablename__ = "delivery_traces"
+    __table_args__ = (
+        Index("ix_delivery_agent_created", "agent_id", "created_at"),
+        Index("ix_delivery_task", "task_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    recipient_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    task_id: Mapped[str | None] = mapped_column(String(36))
+    schedule_id: Mapped[str | None] = mapped_column(String(36))
+    origin: Mapped[str | None] = mapped_column(String(32))
+    destination: Mapped[str | None] = mapped_column(String(400))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    events: Mapped[dict] = mapped_column(JSON, default=dict)
+    failure: Mapped[str | None] = mapped_column(String(32))
