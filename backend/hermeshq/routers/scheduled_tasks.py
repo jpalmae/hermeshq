@@ -27,6 +27,7 @@ from hermeshq.services.cron_schedule import (
     compute_next_run,
     scheduled_task_metadata,
 )
+from hermeshq.services.delivery import list_deliveries
 from hermeshq.services.schedule_notifications import resolver_claves_entrega
 
 logger = logging.getLogger(__name__)
@@ -160,10 +161,16 @@ async def schedule_activity(
             .limit(20)
         )
     ).all()
+    ids = [t.id for t in tasks]
+    recipient = None if is_admin(current_user) else current_user.id
+    deliveries = await list_deliveries(db, item.agent_id, recipient, task_ids=ids, schedule_id=item.id)
     notifications = (
         await db.scalars(
             select(PublicChatNotification).where(
-                PublicChatNotification.schedule_id == item.id, PublicChatNotification.task_id.in_([t.id for t in tasks])
+                PublicChatNotification.agent_id == item.agent_id,
+                PublicChatNotification.schedule_id == item.id,
+                PublicChatNotification.task_id.in_(ids),
+                PublicChatNotification.recipient_user_id == recipient if recipient else True,
             )
         )
     ).all()
@@ -195,6 +202,11 @@ async def schedule_activity(
                 "started": task.started_at,
                 "finished": task.completed_at,
                 "status": "partial" if (task.metadata_json or {}).get("resultado_incompleto") else task.status,
+                "deliveries": [d for d in deliveries if d.task_id == task.id],
+                "manual_web": bool(
+                    (task.metadata_json or {}).get("manual_trigger")
+                    and not (task.metadata_json or {}).get("solicitado_desde_chat")
+                ),
                 "notifications": [
                     {"status": n.status, "created": n.created_at, "received": n.delivered_at}
                     for n in notifications

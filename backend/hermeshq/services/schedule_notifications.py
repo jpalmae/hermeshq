@@ -2,11 +2,13 @@ import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hermeshq.models.public_chat import PublicChatApiKey, PublicChatNotification, PublicChatSession
+from hermeshq.models.bot_channel import BotChannel
+from hermeshq.models.public_chat import DeliveryTrace, PublicChatApiKey, PublicChatNotification, PublicChatSession
 from hermeshq.models.scheduled_task import ScheduledTask
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
@@ -329,8 +331,29 @@ async def _notificaciones(session: AsyncSession, keys: list, user, origen: str, 
     contexto = await _contexto_de_canales(session, user) if keys else {"defecto": None, "identidades": {}}
     for key in keys:
         identidad = _identidad_de(key, contexto)
+        canal_id = _canal_de(key, contexto)
+        canal = await session.get(BotChannel, canal_id) if canal_id else None
+        destination = getattr(canal, "display_name", None) or "Chat"
+        if getattr(key, "label", None):
+            destination += f" · {key.label}"
+        notification_id = str(uuid4())
+        created = datetime.now(UTC)
+        session.add(
+            DeliveryTrace(
+                id=notification_id,
+                created_at=created,
+                destination=destination,
+                agent_id=campos["agent_id"],
+                recipient_user_id=user.id,
+                schedule_id=campos.get("schedule_id"),
+                task_id=campos.get("task_id"),
+                origin=origen,
+            )
+        )
         session.add(
             PublicChatNotification(
+                id=notification_id,
+                created_at=created,
                 api_key_id=key.id,
                 recipient_user_id=user.id,
                 sender_id=_remitente(key, user, contexto),
@@ -619,6 +642,19 @@ async def enqueue_schedule_notification(session: AsyncSession, task, *, success:
         else:
             keys = await resolver_claves_entrega(session, user, agent_id, "cron", task=task, schedule=schedule)
         if not keys:
+            now = datetime.now(UTC)
+            session.add(
+                DeliveryTrace(
+                    created_at=now,
+                    agent_id=agent_id,
+                    recipient_user_id=user.id,
+                    task_id=task.id,
+                    schedule_id=schedule_id,
+                    origin="segundo_plano" if background else "cron",
+                    events={"failed": now.isoformat()},
+                    failure="no_destination",
+                )
+            )
             return 0
         incompleto = motivo_incompleto(task) if success else None
         if success:

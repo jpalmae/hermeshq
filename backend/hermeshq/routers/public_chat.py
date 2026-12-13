@@ -12,10 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hermeshq.config import get_settings
 from hermeshq.core.security import require_admin
 from hermeshq.database import get_db_session
-from hermeshq.models.public_chat import PublicChatApiKey, PublicChatNotification, PublicChatSession
+from hermeshq.models.public_chat import DeliveryTrace, PublicChatApiKey, PublicChatNotification, PublicChatSession
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
 from hermeshq.routers.attachments import _resolve_media_type
+from hermeshq.schemas.delivery import DeliveryReceipt
 from hermeshq.schemas.public_chat import (
     ApiKeyCreatedResponse,
     ApiKeyRead,
@@ -29,6 +30,7 @@ from hermeshq.schemas.public_chat import (
     TranscriptRead,
     UpdateApiKeyRequest,
 )
+from hermeshq.services.delivery import record_event
 from hermeshq.services.public_chat_service import BindingError
 from hermeshq.services.schedule_notifications import (
     NOTIFICATION_DELIVERY_WINDOW,
@@ -474,6 +476,23 @@ async def acknowledge_notification(
     x_api_key: str = Header(..., alias="X-Api-Key"),
     db: AsyncSession = Depends(get_db_session),
 ):
+    return await _record_receipt(notification_id, request, x_api_key, db, None)
+
+
+@public_router.post("/notifications/{notification_id}/receipts")
+async def report_delivery(
+    notification_id: str,
+    receipt: DeliveryReceipt,
+    request: Request,
+    x_api_key: str = Header(..., alias="X-Api-Key"),
+    db: AsyncSession = Depends(get_db_session),
+):
+    return await _record_receipt(notification_id, request, x_api_key, db, receipt)
+
+
+async def _record_receipt(
+    notification_id: str, request: Request, x_api_key: str, db: AsyncSession, receipt: DeliveryReceipt | None
+):
     service = _get_service(request)
     try:
         api_key = await service.validate_api_key(
@@ -484,14 +503,41 @@ async def acknowledge_notification(
     if not service.notification_limiter.check(api_key.id):
         raise HTTPException(status_code=429, detail="Too many requests, please wait")
     await validar_canal(request, db, api_key)
-    notification = await db.get(PublicChatNotification, notification_id)
-    if not notification or notification.api_key_id != api_key.id:
+    notification = await db.get(PublicChatNotification, notification_id, with_for_update=True, populate_existing=True)
+    if (
+        not notification
+        or notification.api_key_id != api_key.id
+        or (getattr(api_key, "bound_user_id", None) and api_key.bound_user_id != notification.recipient_user_id)
+        or getattr(notification, "bot_channel_id", None) != getattr(api_key, "bot_channel_id", None)
+    ):
         raise HTTPException(status_code=404, detail="Notification not found")
-    if notification.status != "delivered":
+    stage = receipt.stage if receipt else "ack"
+    now = datetime.now(UTC)
+    trace = await db.get(DeliveryTrace, notification_id, populate_existing=True)
+    if trace is None:
+        trace = DeliveryTrace(
+            id=notification.id,
+            agent_id=notification.agent_id,
+            task_id=notification.task_id,
+            schedule_id=notification.schedule_id,
+            recipient_user_id=notification.recipient_user_id,
+            destination=api_key.label,
+            created_at=notification.created_at,
+            origin=notification.origin,
+            events={"ack": notification.delivered_at.isoformat()} if notification.delivered_at else {},
+        )
+        db.add(trace)
+    changed = record_event(trace, stage, now, receipt.reason if receipt else None)
+    if not changed:
+        return {"acknowledged": True, "id": notification.id}
+    if stage == "failed":
+        notification.status = "failed"
+    elif notification.status == "pending" or (notification.status == "failed" and stage in {"received", "read"}):
         notification.status = "delivered"
-        notification.delivered_at = datetime.now(UTC)
-        await _renovar_sesion_de_la_entrega(service, db, notification, api_key.id)
-        await db.commit()
+        if not notification.delivered_at:
+            notification.delivered_at = now
+            await _renovar_sesion_de_la_entrega(service, db, notification, api_key.id)
+    await db.commit()
     return {"acknowledged": True, "id": notification.id}
 
 

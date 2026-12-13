@@ -23,9 +23,11 @@ import { V2AgentIntegrationsTab } from "./V2AgentIntegrationsTab";
 import { V2AgentConfigTab } from "./V2AgentConfigTab";
 import { V2AgentPermissionsTab } from "./V2AgentPermissionsTab";
 import { V2AgentDevicesTab } from "./V2AgentDevicesTab";
+import { AgentDiagnostics } from "../components/AgentDiagnostics";
+import { DeliveryHistory } from "../components/DeliveryHistory";
 import { useI18n } from "../../lib/i18n";
 
-type DetailTab = "conversation" | "config" | "channels" | "integrations" | "terminal" | "skills" | "workspace" | "ledger" | "activity" | "permissions" | "devices";
+type DetailTab = "conversation" | "diagnostics" | "deliveries" | "config" | "channels" | "integrations" | "terminal" | "skills" | "workspace" | "ledger" | "activity" | "permissions" | "devices";
 
 function statusTone(status: string): "success" | "error" | "warn" | "neutral" {
   if (status === "running") return "success";
@@ -207,9 +209,19 @@ export function V2AgentDetailPage() {
 
   const name = agent.friendly_name || agent.name;
   const isRunning = agent.status === "running";
+  const probe = isAdmin && !agent.is_archived ? async () => {
+    if (!isRunning && !window.confirm(es ? "¿Iniciar el agente y enviar una prueba al modelo?" : "Start this agent and send a test to the model?")) return;
+    try {
+      if (!isRunning) await startAgent.mutateAsync(agent.id);
+      const task = await createTask.mutateAsync({agent_id:agent.id,title:es ? "Prueba del modelo" : "Model check",prompt:"Respond only with MODEL_OK. Do not use tools.",metadata:{model_check:true}});
+      if (tab !== "diagnostics") navigate(`/v2/tasks?task=${task.id}`);
+    } catch (error) {v2toast.error(extractErrorMessage(error));}
+  } : undefined;
 
   const TABS: Array<{ id: DetailTab; label: string }> = [
     { id: "conversation", label: t("v2.conversation") },
+    { id: "diagnostics", label: es ? "Diagnóstico" : "Diagnostics" },
+    { id: "deliveries", label: es ? "Entregas" : "Deliveries" },
     { id: "config", label: t("v2.config") },
     { id: "channels", label: t("v2.channels") },
     { id: "integrations", label: t("v2.integrations") },
@@ -302,20 +314,15 @@ export function V2AgentDetailPage() {
         ))}
       </div>
 
+      {tab === "diagnostics" && <AgentDiagnostics agentId={agent.id} admin={isAdmin} probe={probe} testing={startAgent.isPending || createTask.isPending} />}
+      {tab === "deliveries" && <DeliveryHistory key={agent.id} agentId={agent.id} />}
       {tab === "conversation" ? (
         <>
         <div style={{display:"flex", gap:10, flexWrap:"wrap", marginBottom:12}}>
           <Link to={`/v2/tasks?agent=${agent.id}`} className="v2-btn v2-btn-secondary">{es ? "Todas las ejecuciones" : "All runs"}</Link>
           <Link to="/v2/approvals" className="v2-btn v2-btn-secondary">{es ? "Aprobaciones" : "Approvals"}</Link>
           <Link to={`/v2/schedules?agentId=${agent.id}`} className="v2-btn v2-btn-secondary">{t("v2.schedules")}</Link>
-          {isAdmin && !agent.is_archived && <button className="v2-btn v2-btn-secondary" disabled={startAgent.isPending || createTask.isPending} onClick={async ()=>{
-            if (!isRunning && !window.confirm(es ? "¿Iniciar el agente y enviar una prueba al modelo?" : "Start this agent and send a test to the model?")) return;
-            try {
-              if (!isRunning) await startAgent.mutateAsync(agent.id);
-              const task = await createTask.mutateAsync({agent_id:agent.id,title:es ? "Prueba del modelo" : "Model check",prompt:"Respond only with MODEL_OK. Do not use tools."});
-              navigate(`/v2/tasks?task=${task.id}`);
-            } catch (error) {v2toast.error(extractErrorMessage(error));}
-          }}>{es ? "Probar modelo" : "Test model"}</button>}
+          {probe && <button className="v2-btn v2-btn-secondary" disabled={startAgent.isPending || createTask.isPending} onClick={() => void probe()}>{es ? "Probar modelo" : "Test model"}</button>}
           {isAdmin && !agent.api_key_ref && <span className="v2-field-hint">{es ? "Sin clave asignada al agente. Verifica las credenciales del proveedor en Configuración." : "No agent key selected. Check provider credentials in Settings."}</span>}
         </div>
         <section className="v2-card" style={{ display: "flex", flexDirection: "column", height: "62vh" }}>

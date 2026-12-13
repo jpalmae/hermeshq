@@ -15,6 +15,40 @@
   -webkit-font-smoothing: antialiased;
 }
 
+.v2-check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.v2-check, .v2-delivery {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  padding: 14px 0;
+  border-top: 1px solid var(--v2-border);
+}
+.v2-check {
+  padding: 16px;
+  background: var(--v2-bg);
+  border: 1px solid var(--v2-border);
+  border-radius: 10px;
+}
+.v2-check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.v2-check-line a { color: var(--v2-accent); font-size: 13px; }
+.v2-check .v2-mono, .v2-delivery small, .v2-check small { color: var(--v2-text-secondary); font-size: 12px; }
+.v2-check .v2-pill { margin-left: auto; }
+.v2-delivery summary { cursor: pointer; }
+.v2-delivery ol { padding-left: 1.2rem; list-style-type: decimal; }
+
 /* ── Theme: PAPER (light, airy, Linear-like) ─────────────── */
 .v2-root[data-v2theme="paper"] {
   color-scheme: light;

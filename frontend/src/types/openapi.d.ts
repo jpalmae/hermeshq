@@ -466,6 +466,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Deliveries */
+        get: operations["get_deliveries_api_agents__agent_id__deliveries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Diagnostics */
+        get: operations["get_diagnostics_api_agents__agent_id__diagnostics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/effective-permissions": {
         parameters: {
             query?: never;
@@ -2674,6 +2708,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/chat/notifications/{notification_id}/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report Delivery */
+        post: operations["report_delivery_api_public_chat_notifications__notification_id__receipts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/chat/sessions": {
         parameters: {
             query?: never;
@@ -3424,6 +3475,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Deliveries */
+        get: operations["task_deliveries_api_tasks__task_id__deliveries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/external-actions": {
         parameters: {
             query?: never;
@@ -4135,6 +4203,24 @@ export interface components {
              * @default true
              */
             use_provider_default: boolean;
+        };
+        /** AgentDiagnostics */
+        AgentDiagnostics: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Checks */
+            checks: components["schemas"]["DiagnosticCheck"][];
+            /** Excluded */
+            excluded: string[];
+            /** Full Access */
+            full_access: boolean;
+            /** Observed */
+            observed: string[];
+            /** Toolsets */
+            toolsets: string[];
         };
         /** AgentM365ScopesRead */
         AgentM365ScopesRead: {
@@ -5656,6 +5742,47 @@ export interface components {
             /** Huella */
             huella: string;
         };
+        /** DeliveryRead */
+        DeliveryRead: {
+            /**
+             * Created
+             * Format: date-time
+             */
+            created: string;
+            /** Destination */
+            destination: string | null;
+            /** Events */
+            events: {
+                [key: string]: string;
+            };
+            /** Failure */
+            failure: string | null;
+            /** Id */
+            id: string;
+            /** Origin */
+            origin: string | null;
+            /** Recipient */
+            recipient: string | null;
+            /** Schedule Id */
+            schedule_id: string | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "pending" | "expired" | "ack" | "sent" | "received" | "read" | "failed";
+            /** Task Id */
+            task_id: string | null;
+        };
+        /** DeliveryReceipt */
+        DeliveryReceipt: {
+            /** Reason */
+            reason?: ("rejected" | "unreachable" | "timeout" | "provider_error" | "attachment_error") | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "sent" | "received" | "read" | "failed";
+        };
         /** DeviceRead */
         DeviceRead: {
             /** Agent Id */
@@ -5690,6 +5817,28 @@ export interface components {
             token_version: number;
             /** User Id */
             user_id: string;
+        };
+        /** DiagnosticCheck */
+        DiagnosticCheck: {
+            /** Area */
+            area: string;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Reason */
+            reason: string;
+            /** Scope */
+            scope?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "problem" | "unknown" | "stale" | "pending" | "configured";
+            /** Target */
+            target?: string | null;
+            /** Task Id */
+            task_id?: string | null;
+            /** Value */
+            value?: string | null;
         };
         /** EffectiveNetworkRead */
         EffectiveNetworkRead: {
@@ -9210,6 +9359,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MessagingChannelRuntimeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_deliveries_api_agents__agent_id__deliveries_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_diagnostics_api_agents__agent_id__diagnostics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDiagnostics"];
                 };
             };
             /** @description Validation Error */
@@ -14606,6 +14824,43 @@ export interface operations {
             };
         };
     };
+    report_delivery_api_public_chat_notifications__notification_id__receipts_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Api-Key": string;
+            };
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryReceipt"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_session_api_public_chat_sessions_post: {
         parameters: {
             query?: never;
@@ -16533,6 +16788,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_deliveries_api_tasks__task_id__deliveries_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryRead"][];
                 };
             };
             /** @description Validation Error */

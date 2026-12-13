@@ -118,6 +118,8 @@ export interface ScheduleActivity {
     queued: string;
     started: string | null;
     finished: string | null;
+    deliveries: import("../types/openapi").components["schemas"]["DeliveryRead"][];
+    manual_web: boolean;
     notifications: { status: string; created: string; received: string | null }[];
   }[];
   skipped: { at: string; reason: string; expected: string | null }[];
