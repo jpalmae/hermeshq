@@ -20,7 +20,7 @@ La interfaz objetivo es V2. Cada recorrido se verifica desde `/v2` con la sesió
 
 ## Resultados de la pasada final
 
-Imágenes `hermeshq-runtime:qa13` y `hqfix-frontend` construidas desde este cambio, sobre una instancia PostgreSQL nueva.
+Primera pasada sobre una instancia PostgreSQL nueva con `hermeshq-runtime:qa13` y `hqfix-frontend`. El cotejo posterior detectó que la imagen `qa13` no contenía los últimos ajustes en `instance_backup.py`. Las pruebas de recuperación se repitieron con una compilación limpia del commit publicado.
 
 | Comprobación | Resultado |
 | --- | --- |
@@ -35,6 +35,13 @@ Imágenes `hermeshq-runtime:qa13` y `hqfix-frontend` construidas desde este camb
 
 En macOS queda un fallo histórico ajeno a este cambio: `test_latido_protegido` lee `/proc`, que no existe en ese sistema.
 
+## Verificación posterior a la publicación en `unstable`
+
+- `df79c3b0`: 16.168 archivos verificados por SHA-256 en la VM antes de compilar. El contenido estático completo de la interfaz coincide con el recorrido de Chrome anterior. La copia de `instance_backup.py` dentro del contenedor coincide con Git.
+- Chrome en una instancia limpia: `/login` y `/` terminan en `/v2`, V2 → V1 → V2 funciona y `/v2/board?origen=qa` conserva sus parámetros. Evento en vivo, dos restauraciones aisladas y los 6 bloques de primer uso correctos.
+- Respaldo operativo de **la VM** `hermeshq-backup-20261213T204618Z.tar.gz`: SHA-256 `9757f19aac78cbf45ea044bbc6689a77258405efc12b89846230639122d04480`. Se extrajeron y cotejaron 21.825 archivos, se comparó la configuración y se recuperó el volcado con `pg_restore --exit-on-error` en PostgreSQL 16 aislado. Se verificaron los componentes del respaldo, sin ejecutar `restore-instance.sh` contra la instalación activa.
+- Sobre un clon aislado de ese respaldo, el ZIP se creó, validó y restauró en ambos modos. Coincidieron los recuentos de todas las tablas incluidas, las políticas asociadas, los textos de tareas y publicaciones y los SHA-256 de 21.821 archivos de agentes. La muestra contenía 9 agentes, 12 políticas, 2 canales, 36 publicaciones, 65 tareas y 952 registros de actividad.
+
 ## Repetición
 
 - `scripts/vm_v2_inicio.js`: instancia **desechable y vacía**, con `HQ_EMPTY=1`. La prueba reemplaza la base y los archivos de esa instancia.
@@ -44,4 +51,4 @@ En macOS queda un fallo histórico ajeno a este cambio: `test_latido_protegido` 
 
 ## Límites
 
-Las operaciones externas de Microsoft 365, Teams, Telegram, WhatsApp, correo, Google y nube requieren cuentas de prueba y verificación en destino. Tampoco se ha ensayado aquí la recuperación del respaldo operativo `.tar.gz`. La comprobación de anchura evita regresiones de desplazamiento horizontal en todo el documento; no equivale a una auditoría completa de accesibilidad o traducción.
+Las operaciones externas de Microsoft 365, Teams, Telegram, WhatsApp, correo, Google y nube requieren cuentas de prueba y verificación en destino. La comprobación de anchura evita regresiones de desplazamiento horizontal en todo el documento; no equivale a una auditoría completa de accesibilidad o traducción.

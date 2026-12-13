@@ -408,7 +408,12 @@ class InstanceBackupService:
                 continue
             archive_dir = source.name
             if archive_dir in used:
-                archive_dir = f"{source.name}-{agent['id'][:8]}"
+                base = f"{source.name}-{agent['id'][:8]}"
+                archive_dir = base
+                suffix = 2
+                while archive_dir in used:
+                    archive_dir = f"{base}-{suffix}"
+                    suffix += 1
             used.add(archive_dir)
             mapping[agent["id"]] = {
                 "archive_dir": archive_dir,
@@ -733,17 +738,17 @@ class InstanceBackupService:
             else:
                 destination.mkdir()
         if mode == "replace":
-            self._retire_orphan_workspaces(payload, cleanup, rollback)
+            self._retire_orphan_workspaces(set(roots.values()), cleanup, rollback)
 
     def _retire_orphan_workspaces(
-        self, payload: RestorePayload, cleanup: contextlib.ExitStack, rollback: contextlib.ExitStack
+        self, destinations: set[Path], cleanup: contextlib.ExitStack, rollback: contextlib.ExitStack
     ) -> None:
         root = self.settings.workspaces_root
         if not root.is_dir():
             return
-        keep = {Path(item["restore_path"]).resolve() for item in payload.workspace_map.values()}
+        keep = {path for dest in destinations for path in (dest, *dest.parents)}
         for entry in root.iterdir():
-            if entry.name.startswith("_") or entry.is_symlink() or entry.resolve() in keep:
+            if entry.name.startswith(("_", ".")) or entry.is_symlink() or not entry.is_dir() or entry in keep:
                 continue
             previous = entry.with_name(f"_previous-{uuid4()}")
             entry.rename(previous)

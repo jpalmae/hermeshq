@@ -10,12 +10,12 @@ const operatorPass = `Prueba1!${randomBytes(14).toString("hex")}`;
 const agentName = `Prueba ${tag}`;
 const channelName = `Sala ${tag}`;
 
-async function login(page, username, password) {
-  await page.goto(`${base}/v2/board`);
+async function login(page, username, password, start, destination) {
+  await page.goto(`${base}${start}`);
   await page.getByLabel(/Username|Usuario/i).fill(username);
   await page.getByLabel(/Password|Contraseña/i).fill(password);
   await page.locator("form button[type=submit]").click();
-  await page.waitForURL((u) => u.pathname === "/v2/board");
+  await page.waitForURL(`${base}${destination}`);
   await page.locator("main h1").waitFor();
 }
 
@@ -68,7 +68,14 @@ async function main() {
     });
   }
   try {
-    await login(admin, process.env.HQ_USER || "admin", pass);
+    await login(admin, process.env.HQ_USER || "admin", pass, "/login", "/v2");
+    await admin.locator('footer a[href="/"]').click();
+    await admin.waitForURL(`${base}/`);
+    await admin.locator("main.app-shell-main").waitFor();
+    await admin.locator('a[href="/v2"]').first().click();
+    await admin.waitForURL(`${base}/v2`);
+    await admin.locator("main.v2-page h1").first().waitFor();
+    await visit(admin, "/board");
     await admin
       .getByText(/No channels yet|No hay canales|Aún no hay canales/i)
       .first()
@@ -90,7 +97,7 @@ async function main() {
     await admin.waitForURL((u) => u.pathname === `/v2/agents/${agent.id}`);
     await admin.locator(".v2-chat").waitFor();
     await checkWidth(admin, "Agente");
-    console.log("PASS enlace profundo, alta standard y detalle adaptable");
+    console.log("PASS login en V2, ida y vuelta a V1, alta standard y detalle adaptable");
     await visit(admin, "/users");
     await admin.locator("#user-login").fill(operator);
     await admin.locator("#user-password").fill(operatorPass);
@@ -102,7 +109,7 @@ async function main() {
     await admin.reload();
     await admin.getByText(`@${operator}`, { exact: false }).first().waitFor();
     await checkWidth(admin, "Usuarios");
-    await login(user, operator, operatorPass);
+    await login(user, operator, operatorPass, "/v2/board?origen=qa", "/v2/board?origen=qa");
     await user
       .getByText(/Ask an administrator|Pide al administrador/i)
       .first()
@@ -111,7 +118,7 @@ async function main() {
     await visit(user, "/agents");
     await user.locator(`main a[href="/v2/agents/${agent.id}"]`).waitFor();
     await visit(user, "/board");
-    console.log("PASS asignación persistida y visibilidad del rol normal");
+    console.log("PASS enlace profundo con parámetros, asignación persistida y visibilidad del rol normal");
     await visit(admin, "/board");
     await admin.getByRole("button", { name: /^(New channel|Nuevo canal)$/i }).click();
     const channelForm = admin.locator("main form").first();

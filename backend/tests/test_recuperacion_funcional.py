@@ -20,24 +20,29 @@ from hermeshq.services.instance_backup import LEGACY_SCHEMA_VERSION, InstanceBac
 pytestmark = [pytest.mark.integration, requires_database]
 
 
+def _servicio(maker, root):
+    svc = InstanceBackupService(maker)
+    svc.settings = svc.settings.model_copy(
+        update={
+            "workspaces_root": root,
+            "branding_root": root / "personalizacion" / "marca",
+            "hermes_skins_root": root / "_hermes_skins",
+            "agent_assets_root": root / "_agent_assets",
+            "user_assets_root": root / "_user_assets",
+            "integration_packages_root": root / "_integration_packages",
+        }
+    )
+    return svc
+
+
 class TestRecuperacion:
     @pytest.mark.parametrize("history", [True, False])
     async def test_restaura_instancia_y_rechaza_referencias_rotas(self, db_engine, tmp_path, history, monkeypatch):
         maker = async_sessionmaker(db_engine[0], expire_on_commit=False)
-        svc = InstanceBackupService(maker)
-        svc.settings = svc.settings.model_copy(
-            update={
-                name: tmp_path / name
-                for name in (
-                    "workspaces_root",
-                    "branding_root",
-                    "hermes_skins_root",
-                    "agent_assets_root",
-                    "user_assets_root",
-                    "integration_packages_root",
-                )
-            }
-        )
+        svc = _servicio(maker, tmp_path / "workspaces_root")
+        svc.settings.branding_root.mkdir(parents=True)
+        logo = svc.settings.branding_root / "logo.svg"
+        logo.write_text("<svg/>")
         folder = tmp_path / "workspaces_root" / "agent-uno"
         folder.mkdir(parents=True)
         (folder / "informe.txt").write_text("resultado")
@@ -92,6 +97,11 @@ class TestRecuperacion:
                 await db.execute(delete(model))
             await db.commit()
         (folder / "informe.txt").unlink()
+        logo.unlink()
+        local = svc.settings.workspaces_root / "notas.txt"
+        local.write_text("local")
+        hidden = svc.settings.workspaces_root / ".local"
+        hidden.mkdir()
         orphan = svc.settings.workspaces_root / "huerfano"
         orphan.mkdir()
         (orphan / "viejo.txt").write_text("obsoleto")
@@ -106,6 +116,9 @@ class TestRecuperacion:
                     await db.commit()
             await svc.restore_backup_archive(path, pw, mode, None)
             assert not orphan.exists()
+            assert local.read_text() == "local"
+            assert hidden.is_dir()
+            assert logo.read_text() == "<svg/>"
             assert (internals / "es_MX.onnx").read_text() == "modelo"
             async with maker() as db:
                 agent = await db.get(Agent, "uno")
@@ -172,39 +185,39 @@ class TestRecuperacion:
 
     async def test_carpetas_del_mismo_nombre_y_combinacion_entre_instancias(self, db_engine, tmp_path):
         maker = async_sessionmaker(db_engine[0], expire_on_commit=False)
-        origen = InstanceBackupService(maker)
-        origen.settings = origen.settings.model_copy(update={"workspaces_root": tmp_path / "origen"})
+        origen = _servicio(maker, tmp_path / "origen")
+        ids = ("uno", "dos", "repetido-a", "repetido-b")
         async with maker() as db:
             db.add(Node(id="n", name="local", hostname="localhost"))
             await db.flush()
-            for agent_id, parent in (("uno", "equipo-a"), ("dos", "equipo-b")):
-                carpeta = tmp_path / "origen" / parent / "comun"
+            for agent_id in ids:
+                carpeta = tmp_path / "origen" / agent_id / "comun"
                 carpeta.mkdir(parents=True)
                 (carpeta / f"{agent_id}.txt").write_text(agent_id)
                 db.add(Agent(id=agent_id, name=agent_id, slug=agent_id, node_id="n", workspace_path=str(carpeta)))
             await db.commit()
         path, _, summary = await origen.create_backup_archive(InstanceBackupCreateRequest(passphrase="ensayo-local"))
-        assert summary.counts["workspaces"] == 2
-        destino = InstanceBackupService(maker)
-        destino.settings = destino.settings.model_copy(update={"workspaces_root": tmp_path / "destino"})
+        assert summary.counts["workspaces"] == len(ids)
+        destino = _servicio(maker, tmp_path / "destino")
         await destino.restore_backup_archive(path, "ensayo-local", "replace", None)
         async with maker() as db:
-            rutas = {agent_id: (await db.get(Agent, agent_id)).workspace_path for agent_id in ("uno", "dos")}
+            rutas = {agent_id: (await db.get(Agent, agent_id)).workspace_path for agent_id in ids}
             (await db.get(Agent, "uno")).name = "Renombrado"
             (await db.get(Agent, "dos")).workspace_path = str(tmp_path / "otro-root" / "distinto")
             await db.commit()
-        assert len(set(rutas.values())) == 2
+        assert len(set(rutas.values())) == len(ids)
         assert all(ruta.startswith(str(tmp_path / "destino")) for ruta in rutas.values())
-        assert (Path(rutas["uno"]) / "uno.txt").read_text() == "uno"
-        assert (Path(rutas["dos"]) / "dos.txt").read_text() == "dos"
+        for agent_id, ruta in rutas.items():
+            assert (Path(ruta) / f"{agent_id}.txt").read_text() == agent_id
         (Path(rutas["uno"]) / "uno.txt").write_text("cambio local")
         with pytest.raises(InstanceBackupError, match="Workspace conflict"):
             await destino.restore_backup_archive(path, "ensayo-local", "merge", None)
+        otro = str(tmp_path / "otro-root" / Path(rutas["dos"]).name)
         async with maker() as db:
-            (await db.get(Agent, "dos")).workspace_path = str(tmp_path / "otro-root" / "comun-dos")
+            (await db.get(Agent, "dos")).workspace_path = otro
             await db.commit()
         await destino.restore_backup_archive(path, "ensayo-local", "merge", None)
         async with maker() as db:
             assert (await db.get(Agent, "uno")).name == "Renombrado"
-            assert (await db.get(Agent, "dos")).workspace_path == str(tmp_path / "otro-root" / "comun-dos")
+            assert (await db.get(Agent, "dos")).workspace_path == otro
         assert (Path(rutas["uno"]) / "uno.txt").read_text() == "cambio local"
