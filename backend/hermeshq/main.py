@@ -80,7 +80,7 @@ from hermeshq.services.agent_identity import derive_agent_identity
 from hermeshq.services.agent_supervisor import AgentSupervisor
 from hermeshq.services.comms_router import CommsRouter
 from hermeshq.services.desktop_gateway import DesktopGatewayService
-from hermeshq.services.egress_allowlist import push_allowlist_to_runner
+from hermeshq.services.egress_allowlist import effective_allowlist, push_allowlist_to_runner
 from hermeshq.services.enrollment import EnrollmentService
 from hermeshq.services.enterprise_gateway_manager import EnterpriseGatewayManager
 from hermeshq.services.gateway_supervisor import GatewaySupervisor
@@ -452,6 +452,13 @@ async def lifespan(app: FastAPI):
                 with contextlib.suppress(Exception):
                     async with AsyncSessionLocal() as session:
                         await reconcile_ssh_relays(app, session)
+                try:
+                    client = app.state.runtime_runner_client
+                    async with AsyncSessionLocal() as session:
+                        if set(await client.read_egress_allowlist()) != set(await effective_allowlist(session)):
+                            await push_allowlist_to_runner(client, session)
+                except Exception:
+                    logger.warning("Egress reconciliation pending")
             try:
                 await ejecucion_aprobada.barrido(AsyncSessionLocal)
             except Exception:  # noqa: BLE001
@@ -482,6 +489,9 @@ async def lifespan(app: FastAPI):
     await app.state.gateway_supervisor.shutdown()
     await app.state.enterprise_gateways.shutdown()
     if app.state.runtime_runner_client is not None:
+        app.state.egress_allowlist_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await app.state.egress_allowlist_task
         await app.state.runtime_runner_client.close()
 
 

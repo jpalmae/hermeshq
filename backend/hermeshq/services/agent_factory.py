@@ -235,6 +235,9 @@ async def create_agent_from_config(
         400 – invalid hermes version.
     """
     # --- node validation ---------------------------------------------------
+    from hermeshq.services.policy_store import validate_assignments
+
+    await validate_assignments(db, payload.model_dump())
     node = await db.get(Node, payload.node_id)
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")

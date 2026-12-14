@@ -3,12 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../lib/i18n";
 
-const guardarAsync = vi.fn(async (extras: string[]) => ({ ...datos, extras }));
+const guardarAsync = vi.fn(async (draft: { extras: string[] } | null) => ({ ...datos, extras: draft?.extras ?? datos.extras }));
 const datos = {
   from_environment: [".api.openai.com"],
   extras: ["uport-b.sixmanager.io"],
   effective: [".api.openai.com", "uport-b.sixmanager.io"],
   applied: true,
+  revision: "saved",
+  proxy_revision: "saved",
 };
 
 vi.mock("../../api/settings", () => ({
@@ -30,6 +32,8 @@ function pintar() {
 describe("V2EgressTab", () => {
   beforeEach(() => {
     guardarAsync.mockClear();
+    datos.applied = true;
+    datos.proxy_revision = datos.revision;
   });
 
   it("muestra lo que viene del despliegue y la lista que aplica", () => {
@@ -46,7 +50,17 @@ describe("V2EgressTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Añadir" }));
     fireEvent.click(screen.getByRole("button", { name: "Guardar lista" }));
     await Promise.resolve();
-    expect(guardarAsync).toHaveBeenCalledWith([".techcrunch.com"]);
+    expect(guardarAsync).toHaveBeenCalledWith({ extras: [".techcrunch.com"], expected_revision: "saved" });
+  });
+
+  it("reintenta el envío al proxy sin sobrescribir la lista guardada", () => {
+    datos.applied = false;
+    datos.proxy_revision = "other";
+    pintar();
+    expect(screen.getByRole("alert")).toHaveTextContent("No se ha confirmado");
+    expect(screen.getByText(/Lista guardada \(2\)/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Reintentar/ }));
+    expect(guardarAsync).toHaveBeenCalledWith(null);
   });
 
   it("no deja añadir un dominio que ya está en el despliegue con otra forma", () => {

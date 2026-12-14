@@ -17,12 +17,11 @@ function relativeTime(iso: string | null): string {
 }
 
 export function V2AgentDevicesTab({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { data: devices, isLoading } = useEnrolledDevices(agent.id);
   const enrollDevice = useEnrollDevice(agent.id);
   const revokeDevice = useRevokeDevice(agent.id);
   const [deviceName, setDeviceName] = useState("");
-  const [failMode, setFailMode] = useState("fail-open");
   const [enrollResult, setEnrollResult] = useState<{ enroll_token: string; id: string } | null>(null);
   const [origin, setOrigin] = useState("");
 
@@ -31,7 +30,7 @@ export function V2AgentDevicesTab({ agent, isAdmin }: { agent: Agent; isAdmin: b
       setOrigin(window.location.origin);
       const result = await enrollDevice.mutateAsync({
         device_name: deviceName || "New device",
-        guard_fail_mode: failMode,
+        guard_fail_mode: "fail-closed",
       });
       setEnrollResult({ enroll_token: result.enroll_token, id: result.id });
       v2toast.success(t("v2.deviceEnrolled"));
@@ -87,6 +86,7 @@ export function V2AgentDevicesTab({ agent, isAdmin }: { agent: Agent; isAdmin: b
                 </div>
                 <div style={{ display: "flex", gap: 14, fontSize: 11.5, color: "var(--v2-text-muted)", marginTop: 3 }}>
                   <span>fail-mode: {device.guard_fail_mode}</span>
+                  {device.guard_fail_mode !== "fail-closed" && <strong role="alert">{locale === "es" ? "Actualizar el dispositivo y verificar el bloqueo sin conexión" : "Update device and verify offline protection"}</strong>}
                   <span>heartbeat: {relativeTime(device.last_heartbeat)}</span>
                   <span>sync: {relativeTime(device.last_sync_at)}</span>
                   {device.hermes_version ? <span>hermes {device.hermes_version}</span> : null}
@@ -125,15 +125,11 @@ export function V2AgentDevicesTab({ agent, isAdmin }: { agent: Agent; isAdmin: b
                 value={deviceName}
                 onChange={(e) => setDeviceName(e.target.value)}
               />
-              <select className="v2-select" value={failMode} onChange={(e) => setFailMode(e.target.value)} style={{ maxWidth: 180 }}>
-                <option value="fail-open">fail-open</option>
-                <option value="fail-closed">fail-closed</option>
-                <option value="fail-grace:120">fail-grace:120s</option>
-              </select>
               <button className="v2-btn v2-btn-primary" onClick={() => void handleEnroll()} disabled={enrollDevice.isPending}>
                 {t("v2.enroll")}
               </button>
             </div>
+            <p className="v2-field-hint">{locale === "es" ? "Sin conexión al servicio de permisos se bloquean las herramientas." : "Tools are blocked while the permission service is unavailable."}</p>
 
             {enrollResult ? (
               <div style={{ background: "var(--v2-bg-sunken)", borderRadius: 8, padding: 12, fontSize: 12.5, display: "flex", flexDirection: "column", gap: 8 }}>

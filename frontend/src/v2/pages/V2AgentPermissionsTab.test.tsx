@@ -71,6 +71,22 @@ describe("V2AgentPermissionsTab: red efectiva", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("prueba un dominio sin afirmar conectividad y distingue una aprobación requerida", async () => {
+    red = { mode: "closed", allow_domains: [".example.org"], deny_domains: ["mail.example.org"], source: "policy:QA" };
+    probar.mockResolvedValueOnce({ allowed: false, requires_approval: true }).mockResolvedValueOnce({
+      allowed: false, reason: "Destination denied by network policy", requires_approval: false,
+    });
+    pintar();
+    fireEvent.click(screen.getByRole("button", { name: "Probar" }));
+    expect(await screen.findByText(/Bloqueado · /)).toBeVisible();
+    fireEvent.change(screen.getByDisplayValue("bash"), { target: { value: "network" } });
+    fireEvent.change(screen.getByPlaceholderText("api.example.com"), { target: { value: "mail.example.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Probar" }));
+    expect(await screen.findByText("La política de red bloquea este destino.")).toBeVisible();
+    expect(screen.getByText(/No prueba DNS ni conectividad/)).toBeVisible();
+    expect(probar).toHaveBeenLastCalledWith({ agentId: "ag-1", tool: "network", input: { host: "mail.example.org" } });
+  });
+
   it("evalúa la ruta de lectura y descarta la respuesta al cambiarla", async () => {
     red = { mode: "installation", allow_domains: [], deny_domains: [], source: "installation" };
     probar.mockResolvedValue({ allowed: false, reason: "Ruta denegada", policy_name: "Restringida", requires_approval: false });

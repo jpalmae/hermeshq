@@ -892,7 +892,7 @@ def register(ctx):
         },
         {
             "name": "hq_control_create_policy",
-            "description": "Create a new permission policy for Pi agents. Specify name, tool_rules, path_rules, command_rules, network_rules, and approval_rules as needed.",
+            "description": "Create a Hermes or Pi permission policy. Network access inherits the installation list unless deny_all is explicitly set. Requires admin scope.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1007,13 +1007,13 @@ def register(ctx):
         },
         {
             "name": "hq_control_enroll_device",
-            "description": "Enroll a new Hermes Desktop device for an agent. Returns a one-time enrollment token plus the exact activation command to give the user. guard_fail_mode: fail-open | fail-closed | fail-grace:<seconds>.",
+            "description": "Enroll a new Hermes Desktop device with fail-closed permission checks. Returns a one-time enrollment token and activation command.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "agent_id": {"type": "string"},
                     "device_name": {"type": "string"},
-                    "guard_fail_mode": {"type": "string"},
+                    "guard_fail_mode": {"type": "string", "enum": ["fail-closed"]},
                 },
                 "required": ["agent_id", "device_name"],
             },
@@ -1024,7 +1024,7 @@ def register(ctx):
                 payload_builder=lambda args: {
                     "agent_id": args.get("agent_id"),
                     "device_name": args.get("device_name"),
-                    "guard_fail_mode": args.get("guard_fail_mode") or "fail-open",
+                    "guard_fail_mode": "fail-closed",
                 },
             ),
             "emoji": "📲",

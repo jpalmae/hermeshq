@@ -29,5 +29,5 @@ class EnrolledDevice(TimestampMixin, Base):
     bundle_etag: Mapped[str | None] = mapped_column(String(64), nullable=True)
     hermes_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    guard_fail_mode: Mapped[str] = mapped_column(String(32), default="fail-open")
+    guard_fail_mode: Mapped[str] = mapped_column(String(32), default="fail-closed")
     allow_policy_overrides: Mapped[bool] = mapped_column(Boolean, default=False)

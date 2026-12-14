@@ -133,7 +133,7 @@ def test_runtime_approval_resolution_is_centralized_and_fail_closed() -> None:
         policy_name="Test policy",
     )
 
-    assert enforcer.apply_runtime_approval(decision, "off").allowed is True
-    assert enforcer.apply_runtime_approval(decision, "on-failure").allowed is True
-    assert enforcer.apply_runtime_approval(decision, "on_request").allowed is False
-    assert enforcer.apply_runtime_approval(decision, "unexpected").allowed is False
+    for mode in (None, "inherit", "off", "on-failure", "on_request", "unexpected"):
+        protected = enforcer.apply_runtime_approval(decision, mode)
+        assert not protected.allowed and protected.requires_approval
+        assert protected.policy_name == "Test policy"

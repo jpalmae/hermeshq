@@ -9,6 +9,7 @@ from hermeshq.database import get_db_session
 from hermeshq.models.template import AgentTemplate
 from hermeshq.models.user import User
 from hermeshq.schemas.template import TemplateCreate, TemplateRead, TemplateUpdate
+from hermeshq.services.policy_store import validate_assignments
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/templates", tags=["templates"])
@@ -29,6 +30,7 @@ async def create_template(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
 ) -> TemplateRead:
+    await validate_assignments(db, payload.config)
     template = AgentTemplate(**payload.model_dump())
     db.add(template)
     await db.commit()
@@ -58,6 +60,10 @@ async def update_template(
     template = await db.get(AgentTemplate, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+    if "config" in payload.model_fields_set:
+        if payload.config is None:
+            raise HTTPException(422, "Template configuration is required")
+        await validate_assignments(db, payload.config)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(template, field, value)
     await db.commit()

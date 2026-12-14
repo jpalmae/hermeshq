@@ -27,7 +27,7 @@ from hermeshq.schemas.permission_policy import (
 from hermeshq.services.agent_diagnostics import diagnostics
 from hermeshq.services.audit import extract_ip, record_audit
 from hermeshq.services.delivery import list_deliveries
-from hermeshq.services.egress_policy import herramienta_cargada, permisos_efectivos
+from hermeshq.services.egress_policy import effective_settings, simulate_permission
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -186,18 +186,7 @@ async def test_permission(
 ) -> PermissionTestResult:
     """Dry-run: check if a tool/command would be allowed by the agent's permission policy."""
     agent = await ensure_agent_access(db, current_user, agent_id)
-    cargada = herramienta_cargada(agent, payload.tool)
-    if not agent.permission_policy_id:
-        return PermissionTestResult(allowed=True, tool_loaded=cargada)
-
-    decision = await request.app.state.permission_enforcer.evaluate(agent, payload.tool, payload.input)
-    return PermissionTestResult(
-        allowed=decision.allowed,
-        reason=decision.reason,
-        policy_name=decision.policy_name,
-        requires_approval=decision.requires_approval,
-        tool_loaded=cargada,
-    )
+    return await simulate_permission(db, request.app.state.permission_enforcer, agent, payload)
 
 
 @router.get("/{agent_id}/effective-permissions", response_model=EffectivePermissionsRead)
@@ -208,8 +197,10 @@ async def get_effective_permissions(
     db: AsyncSession = Depends(get_db_session),
 ) -> EffectivePermissionsRead:
     agent = await ensure_agent_access(db, current_user, agent_id)
-    policy = await request.app.state.permission_enforcer.get_policy(agent)
-    return EffectivePermissionsRead(**permisos_efectivos(agent, policy))
+    result = await effective_settings(db, request.app.state.permission_enforcer, agent)
+    if not is_admin(current_user) and result["network"]["mode"] == "installation":
+        result["network"]["allow_domains"] = []
+    return EffectivePermissionsRead(**result)
 
 
 @router.get("/{agent_id}/diagnostics")

@@ -15,6 +15,6 @@ class PermissionPolicy(TimestampMixin, Base):
     tool_rules: Mapped[dict] = mapped_column(JSON, default=dict)
     path_rules: Mapped[dict] = mapped_column(JSON, default=dict)
     command_rules: Mapped[dict] = mapped_column(JSON, default=dict)
-    network_rules: Mapped[dict] = mapped_column(JSON, default=dict)
+    network_rules: Mapped[dict] = mapped_column(JSON, default=lambda: {"inherit": True})
     approval_rules: Mapped[dict] = mapped_column(JSON, default=dict)
     is_system: Mapped[bool] = mapped_column(Boolean, default=False)

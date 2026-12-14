@@ -2555,6 +2555,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/permission-policies/{policy_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Policy Impact */
+        get: operations["policy_impact_api_permission_policies__policy_id__impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/permission-policies/{policy_id}/restore/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Policy */
+        post: operations["restore_policy_api_permission_policies__policy_id__restore__version_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/providers": {
         parameters: {
             query?: never;
@@ -3113,6 +3147,23 @@ export interface paths {
         /** Update Egress Extras */
         put: operations["update_egress_extras_api_settings_egress_extras_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/settings/egress/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Egress */
+        post: operations["sync_egress_api_settings_egress_sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5856,6 +5907,8 @@ export interface components {
         };
         /** EffectivePermissionsRead */
         EffectivePermissionsRead: {
+            /** Blocked Model Hosts */
+            blocked_model_hosts?: string[];
             /** Disabled Toolsets */
             disabled_toolsets?: string[];
             /**
@@ -5863,12 +5916,37 @@ export interface components {
              * @default false
              */
             full_access: boolean;
+            /** Model Hosts */
+            model_hosts?: string[];
             network: components["schemas"]["EffectiveNetworkRead"];
+            /** Policy Error */
+            policy_error?: string | null;
+            /**
+             * Revision
+             * @default
+             */
+            revision: string;
             /** Toolsets */
             toolsets?: string[];
         };
+        /** EgressChange */
+        EgressChange: {
+            /** Actor */
+            actor: string | null;
+            /** Added */
+            added: string[];
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Removed */
+            removed: string[];
+        };
         /** EgressExtrasUpdate */
         EgressExtrasUpdate: {
+            /** Expected Revision */
+            expected_revision?: string | null;
             /** Extras */
             extras: string[];
         };
@@ -5876,7 +5954,7 @@ export interface components {
         EgressRead: {
             /**
              * Applied
-             * @default true
+             * @default false
              */
             applied: boolean;
             /** Effective */
@@ -5885,6 +5963,12 @@ export interface components {
             extras: string[];
             /** From Environment */
             from_environment: string[];
+            /** History */
+            history?: components["schemas"]["EgressChange"][];
+            /** Proxy Revision */
+            proxy_revision?: string | null;
+            /** Revision */
+            revision: string;
         };
         /**
          * EmailConfigStatus
@@ -5911,7 +5995,7 @@ export interface components {
             device_name: string;
             /**
              * Guard Fail Mode
-             * @default fail-open
+             * @default fail-closed
              */
             guard_fail_mode: string;
             /** Os Info */
@@ -7129,6 +7213,8 @@ export interface components {
             } | null;
             /** Description */
             description?: string | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Name */
             name?: string | null;
             /** Network Rules */
@@ -7157,6 +7243,11 @@ export interface components {
         PermissionTestResult: {
             /** Allowed */
             allowed: boolean;
+            /**
+             * Indeterminate
+             * @default false
+             */
+            indeterminate: boolean;
             /** Policy Name */
             policy_name?: string | null;
             /** Reason */
@@ -14515,6 +14606,77 @@ export interface operations {
             };
         };
     };
+    policy_impact_api_permission_policies__policy_id__impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                policy_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_policy_api_permission_policies__policy_id__restore__version_id__post: {
+        parameters: {
+            query?: {
+                expected_updated_at?: string | null;
+            };
+            header?: never;
+            path: {
+                policy_id: string;
+                version_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionPolicyRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_providers_api_providers_get: {
         parameters: {
             query?: never;
@@ -15883,6 +16045,37 @@ export interface operations {
                 "application/json": components["schemas"]["EgressExtrasUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EgressRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_egress_api_settings_egress_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

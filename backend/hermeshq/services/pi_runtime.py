@@ -99,7 +99,7 @@ class PiRuntime(RuntimeBase):
         policy = await PermissionEnforcer(self.session_factory).get_policy(agent)
         network_policy = asegurar_hosts_del_modelo(
             politica_de_red(policy),
-            [agent.base_url, getattr(agent, "fallback_base_url", None)],
+            [agent.base_url or "https://api.openai.com/v1", getattr(agent, "fallback_base_url", None)],
         )
         input_data = "\n".join(
             [

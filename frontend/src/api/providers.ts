@@ -30,6 +30,8 @@ export function useUpdateProvider() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["providers"] });
       await queryClient.invalidateQueries({ queryKey: ["settings"] });
+      await queryClient.invalidateQueries({ queryKey: ["effective-permissions"] });
+      await queryClient.invalidateQueries({ queryKey: ["agents"] });
     },
   });
 }

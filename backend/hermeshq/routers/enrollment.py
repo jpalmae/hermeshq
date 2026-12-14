@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hermeshq.core.security import ensure_agent_access, get_current_user, is_admin
+from hermeshq.core.security import ensure_agent_access, get_current_user, is_admin, require_admin
 from hermeshq.database import get_db_session
 from hermeshq.models.enrolled_device import EnrolledDevice
 from hermeshq.models.user import User
@@ -24,7 +24,7 @@ class EnrollRequest(BaseModel):
     agent_id: str
     device_name: str = Field(min_length=1, max_length=128)
     os_info: dict = Field(default_factory=dict)
-    guard_fail_mode: str = "fail-open"
+    guard_fail_mode: str = "fail-closed"
 
 
 class ActivateRequest(BaseModel):
@@ -102,7 +102,7 @@ async def _resolve_device_from_token(
 async def enroll_device(
     payload: EnrollRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
 ):
     await ensure_agent_access(db, current_user, payload.agent_id)

@@ -60,7 +60,7 @@ class TestPoliticaDeRed:
             "allow_domains": [".openai.com"],
         }
 
-    def test_el_propio_modelo_siempre_es_alcanzable(self) -> None:
+    def test_el_modelo_se_incluye_salvo_denegacion_explicita(self) -> None:
         cerrada = asegurar_hosts_del_modelo(
             politica_de_red(politica(deny_all=True, allow_domains=[".example.com"])), [PUGET]
         )
@@ -69,7 +69,7 @@ class TestPoliticaDeRed:
             politica_de_red(politica(deny_all=False, deny_domains=["puget.sixmanager.io", ".otro.com"])),
             [PUGET],
         )
-        assert abierta is not None and abierta["deny_domains"] == [".otro.com"]
+        assert abierta is not None and abierta["deny_domains"] == ["puget.sixmanager.io", ".otro.com"]
 
     def test_sin_politica_no_hay_nada_que_ajustar(self) -> None:
         assert asegurar_hosts_del_modelo(None, [PUGET]) is None
@@ -275,11 +275,11 @@ class TestLoQueVeElAgenteConModelo:
         red = permisos_efectivos(AgenteConModelo(), politica(deny_all=True, allow_domains=[".a.com"]))["network"]
         assert red["allow_domains"] == [".a.com", "puget.sixmanager.io"]
 
-    def test_la_red_abierta_nunca_deniega_el_propio_modelo(self) -> None:
-        red = permisos_efectivos(AgenteConModelo(), politica(deny_all=False, deny_domains=["puget.sixmanager.io"]))[
-            "network"
-        ]
-        assert red["deny_domains"] == []
+    def test_la_red_abierta_advierte_del_bloqueo_explicito_del_modelo(self) -> None:
+        for rule in ["puget.sixmanager.io", ".sixmanager.io"]:
+            result = permisos_efectivos(AgenteConModelo(), politica(deny_all=False, deny_domains=[rule]))
+            assert result["network"]["deny_domains"] == [rule]
+            assert result["blocked_model_hosts"] == ["puget.sixmanager.io"]
 
 
 class TestFalloDelMotor:

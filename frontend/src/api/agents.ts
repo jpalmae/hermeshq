@@ -93,6 +93,7 @@ export function useUpdateAgent() {
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["skills", "agent", variables.agentId] });
       void queryClient.invalidateQueries({ queryKey: ["effective-permissions", variables.agentId] });
+      void queryClient.invalidateQueries({ queryKey: ["policy-impact"] });
     },
   });
 }

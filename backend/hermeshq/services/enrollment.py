@@ -34,10 +34,10 @@ class EnrollmentError(RuntimeError):
 
 
 def _normalize_fail_mode(value: str | None) -> str:
-    mode = (value or "fail-open").strip()
-    if mode in VALID_FAIL_MODES or mode.startswith(f"{FAIL_GRACE_PATTERN}:"):
+    mode = (value or "fail-closed").strip()
+    if mode in VALID_FAIL_MODES or (mode.startswith("fail-grace:") and mode.split(":", 1)[1].isdigit()):
         return mode
-    return "fail-open"
+    return "fail-closed"
 
 
 def parse_fail_mode(mode: str | None) -> tuple[str, int]:
@@ -46,7 +46,7 @@ def parse_fail_mode(mode: str | None) -> tuple[str, int]:
         try:
             seconds = int(normalized.split(":", 1)[1])
         except ValueError:
-            return "fail-open", 0
+            return "fail-closed", 0
         return "fail-grace", max(0, seconds)
     return normalized, 0
 
@@ -74,8 +74,10 @@ class EnrollmentService:
         user_id: str,
         device_name: str,
         os_info: dict | None = None,
-        guard_fail_mode: str = "fail-open",
+        guard_fail_mode: str = "fail-closed",
     ) -> tuple[EnrolledDevice, str]:
+        if guard_fail_mode != "fail-closed":
+            raise EnrollmentError("New devices require fail-closed policy enforcement")
         async with self.session_factory() as session:
             agent = await session.get(Agent, agent_id)
             if not agent or agent.is_archived:
@@ -268,7 +270,7 @@ class EnrollmentService:
                 "api_key": None if llm_proxy_enabled else api_key,
             },
             "guard": {
-                "fail_mode": device.guard_fail_mode,
+                "fail_mode": "fail-closed",
                 "policies": policies_payload,
                 "plugin_files": guard_files,
                 "env": {

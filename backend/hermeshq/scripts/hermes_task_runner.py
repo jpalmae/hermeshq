@@ -4640,8 +4640,15 @@ def main() -> int:
     try:
         from hermes_cli.plugins import _ensure_plugins_discovered
 
-        _ensure_plugins_discovered(force=True)
-    except Exception as _plugin_err:  # noqa: BLE001  # plugins are best-effort in tasks
+        manager = _ensure_plugins_discovered(force=True)
+        if os.environ.get("HERMESHQ_AGENT_ID") and not any(
+            plugin["name"] == "hermeshq_guard" and plugin["enabled"] and plugin["hooks"] and not plugin["error"]
+            for plugin in manager.list_plugins()
+        ):
+            raise RuntimeError("Required permission guard is missing")
+    except Exception as _plugin_err:
+        if os.environ.get("HERMESHQ_AGENT_ID"):
+            raise RuntimeError("Could not initialize agent permission checks") from _plugin_err
         _emit({"event": "warning", "warning": f"plugin discovery failed: {_plugin_err}"})
     overrides = payload.get("request_overrides") or {}
     _aplicar_overrides_resumen(overrides, adaptativo)

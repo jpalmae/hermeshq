@@ -11,6 +11,7 @@ def _agent(agent_id: str = "agent-1") -> MagicMock:
     m = MagicMock(spec=Agent)
     m.id = agent_id
     m.permission_policy_id = None
+    m.permission_policy_ids = []
     return m
 
 
@@ -126,7 +127,7 @@ class TestEvaluateWithNoPolicy:
 
 
 class TestDelegationAndMasterPropagation:
-    def test_delegation_tools_always_allowed(self):
+    def test_delegation_tools_without_assigned_policy(self):
         import asyncio
 
         enforcer = PermissionEnforcer(session_factory=MagicMock())

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import logging
+import hashlib
 import re
 from urllib.parse import urlsplit
 
@@ -8,8 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hermeshq.config import Settings, get_settings
 from hermeshq.models.app_settings import AppSettings
-
-logger = logging.getLogger(__name__)
 
 
 def parse_env_allowlist(settings: Settings | None = None) -> list[str]:
@@ -61,34 +59,12 @@ async def effective_allowlist(db: AsyncSession, settings: Settings | None = None
     return combined
 
 
-async def ensure_domain_allowed(
-    db: AsyncSession,
-    base_url: str,
-    settings: Settings | None = None,
-) -> tuple[bool, str | None]:
-    host = extract_host(base_url) if base_url else None
-    if not host:
-        return False, None
-    combined = await effective_allowlist(db, settings)
-    if domain_allowed(host, combined):
-        return False, host
-    app_settings = await db.get(AppSettings, "default")
-    if not app_settings:
-        app_settings = AppSettings(id="default")
-        db.add(app_settings)
-    extras = getattr(app_settings, "egress_extra_allowlist", None) or []
-    if host not in extras:
-        extras = [*extras, host]
-        app_settings.egress_extra_allowlist = extras
-        await db.commit()
-    logger.info("Auto-allowed provider endpoint host in runtime egress allowlist: %s", host)
-    return True, host
+def allowlist_revision(domains: list[str]) -> str:
+    return hashlib.sha256("\n".join(sorted(set(domains))).encode()).hexdigest()
 
 
 async def push_allowlist_to_runner(client: object, db: AsyncSession, settings: Settings | None = None) -> int:
     domains = await effective_allowlist(db, settings)
-    if not domains:
-        return 0
     await client.push_egress_allowlist(domains)
     return len(domains)
 

@@ -46,12 +46,19 @@ from hermeshq.schemas.managed_integration import (
     ManagedIntegrationTestRequest,
     ManagedIntegrationTestResult,
 )
-from hermeshq.schemas.permission_policy import PermissionTestRequest, PermissionTestResult
+from hermeshq.schemas.permission_policy import (
+    PermissionPolicyCreate,
+    PermissionPolicyUpdate,
+    PermissionTestRequest,
+    PermissionTestResult,
+)
 from hermeshq.schemas.provider import ProviderRead, ProviderUpdate
 from hermeshq.schemas.scheduled_task import ScheduledTaskCreate, ScheduledTaskRead, ScheduledTaskUpdate
 from hermeshq.schemas.secret import SecretCreate, SecretRead, SecretUpdate
 from hermeshq.schemas.user_management import UserCreate, UserManagedRead, UserUpdate
+from hermeshq.services import policy_store
 from hermeshq.services.credencial_agente import credencial_valida
+from hermeshq.services.egress_policy import evaluate_operation, simulate_permission
 from hermeshq.services.managed_capabilities import get_managed_integration
 
 logger = logging.getLogger(__name__)
@@ -123,17 +130,7 @@ async def _require_admin_scope(current_agent: Agent = Depends(_get_control_agent
 
 
 INTEGRACIONES_RESERVADAS_ADMIN = frozenset({"m365_graph"})
-CAMPOS_DE_PERMISO = frozenset(
-    {
-        "approval_mode",
-        "enabled_toolsets",
-        "disabled_toolsets",
-        "skills",
-        "integration_configs",
-        "mcp_servers",
-        "supervisor_agent_id",
-    }
-)
+CAMPOS_DE_PERMISO = frozenset(AgentUpdate.model_fields) - agents_shared_router.USER_EDITABLE_FIELDS
 
 
 def _prohibir_autoconcesion(current_agent: Agent, agent_id: str | None, campos: set[str]) -> None:
@@ -145,6 +142,8 @@ def _prohibir_autoconcesion(current_agent: Agent, agent_id: str | None, campos: 
                 "error": "Un agente no puede modificar sus propios permisos; lo hace un administrador.",
             },
         )
+    if campos & CAMPOS_DE_PERMISO and _scope_rank(current_agent.system_scope) < 2:
+        raise HTTPException(403, "Admin scope required to change agent permissions")
 
 
 def _prohibir_reservadas(actuales: dict | None, nuevas: dict | None) -> None:
@@ -211,7 +210,7 @@ async def control_list_agents(
 async def control_create_agent(
     payload: AgentCreate,
     request: Request,
-    current_agent: Agent = Depends(_get_control_agent),
+    current_agent: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> AgentRead:
     _prohibir_reservadas({}, payload.integration_configs if "integration_configs" in payload.model_fields_set else {})
@@ -957,16 +956,9 @@ async def evaluate_pi_permission(
     master_agent = None
     if master_agent_id and master_agent_id != current_agent.id:
         master_agent = await db.get(Agent, master_agent_id)
-        if master_agent and master_agent.is_archived:
-            master_agent = None
-    decision = await enforcer.evaluate(current_agent, payload.tool, payload.input, master_agent=master_agent)
-    decision = enforcer.apply_runtime_approval(decision, current_agent.approval_mode)
-    return PermissionTestResult(
-        allowed=decision.allowed,
-        reason=decision.reason,
-        policy_name=decision.policy_name,
-        requires_approval=decision.requires_approval,
-    )
+        if not master_agent or master_agent.is_archived:
+            return PermissionTestResult(allowed=False, reason="Master agent unavailable")
+    return await evaluate_operation(db, enforcer, current_agent, payload, master_agent)
 
 
 # ─── Enrolled-device telemetry ─────────────────────────────────────────────
@@ -1102,12 +1094,6 @@ async def pi_agent_approval(
     payload: ApprovalRequest,
     db: AsyncSession = Depends(get_db_session),
 ) -> ApprovalResponse:
-    """Called by Pi security extension when a tool call requires human approval.
-
-    Uses HMAC agent auth. Returns approved=True if the agent's approval_mode
-    is 'off' or 'on_failure'. For 'on_request', returns False (would need
-    a human in the loop — not yet implemented for headless Pi agents).
-    """
     agent_id = request.headers.get("X-HermesHQ-Agent-ID", "").strip()
     agent_token = request.headers.get("X-HermesHQ-Agent-Token", "").strip()
     if not agent_id or not agent_token:
@@ -1118,6 +1104,10 @@ async def pi_agent_approval(
     if not verify_agent_service_token(agent_token, agent_id, agent.service_token_version or 1):
         raise HTTPException(status_code=401, detail="Invalid agent credentials")
 
+    enforcer = request.app.state.permission_enforcer
+    decision = await enforcer.evaluate(agent, "bash", {"command": payload.command})
+    if not decision.allowed or decision.requires_approval:
+        return ApprovalResponse(approved=False, reason=decision.reason or "Manual approval required by policy")
     mode = (agent.approval_mode or "inherit").replace("_", "-")
     if mode == "off":
         return ApprovalResponse(approved=True)
@@ -1206,7 +1196,7 @@ async def control_run_integration_action(
 
 @router.get("/permission-policies", include_in_schema=False)
 async def control_list_policies(
-    current_agent: Agent = Depends(_get_control_agent),
+    current_agent: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> list:
     from hermeshq.models.permission_policy import PermissionPolicy
@@ -1219,57 +1209,22 @@ async def control_list_policies(
 
 @router.post("/permission-policies", include_in_schema=False)
 async def control_create_policy(
-    request: Request,
+    payload: PermissionPolicyCreate,
     current_agent: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    from hermeshq.models.permission_policy import PermissionPolicy
-
-    payload = await request.json()
-    if not payload.get("name"):
-        raise HTTPException(status_code=422, detail="Field 'name' is required")
-    policy = PermissionPolicy(
-        name=payload["name"],
-        description=payload.get("description"),
-        tool_rules=payload.get("tool_rules") or {"allow": ["*"], "deny": []},
-        path_rules=payload.get("path_rules") or {"allow_paths": ["/workspace/**"], "deny_paths": []},
-        command_rules=payload.get("command_rules") or {"allow": [], "deny": []},
-        network_rules=payload.get("network_rules") or {"deny_all": False},
-        approval_rules=payload.get("approval_rules")
-        or {"require_approval_for": [], "auto_approve_threshold": "medium"},
-    )
-    db.add(policy)
-    await db.commit()
-    await db.refresh(policy)
+    policy = await policy_store.create(db, current_agent, payload)
     return {"id": policy.id, "name": policy.name}
 
 
 @router.put("/permission-policies/{policy_id}", include_in_schema=False)
 async def control_update_policy(
     policy_id: str,
-    request: Request,
+    payload: PermissionPolicyUpdate,
     current_agent: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    from hermeshq.models.permission_policy import PermissionPolicy
-
-    policy = await db.get(PermissionPolicy, policy_id)
-    if not policy:
-        raise HTTPException(status_code=404, detail="Policy not found")
-    payload = await request.json()
-    for field in (
-        "name",
-        "description",
-        "tool_rules",
-        "path_rules",
-        "command_rules",
-        "network_rules",
-        "approval_rules",
-    ):
-        if field in payload:
-            setattr(policy, field, payload[field])
-    await db.commit()
-    await db.refresh(policy)
+    policy = await policy_store.update(db, current_agent, policy_id, payload)
     return {"id": policy.id, "name": policy.name}
 
 
@@ -1279,42 +1234,22 @@ async def control_delete_policy(
     current_agent: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    from hermeshq.models.permission_policy import PermissionPolicy
-
-    policy = await db.get(PermissionPolicy, policy_id)
-    if not policy:
-        raise HTTPException(status_code=404, detail="Policy not found")
-    if policy.is_system:
-        raise HTTPException(status_code=400, detail="System policies cannot be deleted")
-    await db.delete(policy)
-    await db.commit()
+    await policy_store.delete(db, current_agent, policy_id)
     return {"deleted": True}
 
 
 @router.post("/agents/{agent_id}/test-permission", include_in_schema=False)
 async def control_test_permission(
     agent_id: str,
+    payload: PermissionTestRequest,
     request: Request,
-    current_agent: Agent = Depends(_get_control_agent),
+    current_agent: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
-) -> dict:
-    from hermeshq.services.permission_enforcer import PermissionEnforcer
-
-    payload = await request.json()
+) -> PermissionTestResult:
     target = await db.get(Agent, agent_id)
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
-    enforcer = PermissionEnforcer(
-        request.app.state.supervisor.session_factory if hasattr(request.app.state, "supervisor") else None
-    )
-    # Use the target agent's session if needed
-    try:
-        allowed, reason, requires_approval = await enforcer.evaluate(
-            target, payload.get("tool", ""), payload.get("input") or {}
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"allowed": allowed, "reason": reason, "requires_approval": requires_approval}
+    return await simulate_permission(db, request.app.state.permission_enforcer, target, payload)
 
 
 # ─── Enrolled-device management (control agent) ────────────────────────────
@@ -1323,7 +1258,7 @@ async def control_test_permission(
 class ControlEnrollRequest(BaseModel):
     agent_id: str
     device_name: str = Field(min_length=1, max_length=128)
-    guard_fail_mode: str = "fail-open"
+    guard_fail_mode: str = "fail-closed"
 
 
 @router.get("/enrollment/devices", include_in_schema=False)
@@ -1368,7 +1303,7 @@ async def control_list_devices(
 async def control_enroll_device(
     payload: ControlEnrollRequest,
     request: Request,
-    _: Agent = Depends(_get_control_agent),
+    _: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
     from hermeshq.services.enrollment import EnrollmentError
@@ -1378,6 +1313,7 @@ async def control_enroll_device(
         raise HTTPException(status_code=503, detail="Enrollment service unavailable")
     admin_user = await _load_admin_proxy(db)
 
+    _prohibir_autoconcesion(_, payload.agent_id, {"desktop_access_enabled"})
     await ensure_agent_access(db, admin_user, payload.agent_id)
     try:
         device, enroll_token = await service.create_enrollment(
@@ -1412,7 +1348,7 @@ async def control_enroll_device(
 async def control_revoke_device(
     device_id: str,
     request: Request,
-    _: Agent = Depends(_get_control_agent),
+    _: Agent = Depends(_require_admin_scope),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
     from hermeshq.services.enrollment import EnrollmentError
@@ -1482,6 +1418,7 @@ async def control_transfer_skill(
 ) -> dict:
     from hermeshq.services.skill_transfer import SkillTransferError, SkillTransferService
 
+    _prohibir_autoconcesion(current_agent, payload.target_agent_id, {"skills"})
     manager = getattr(request.app.state, "installation_manager", None)
     if manager is None:
         raise HTTPException(status_code=503, detail="Installation manager unavailable")
