@@ -351,7 +351,7 @@ export function V2AgentsPage() {
                     onError: e => v2toast.error(extractErrorMessage(e, t("v2.restoreFailed"))),
                   })}>{t("v2.restore")}</button>
                 ) : isRunning ? (
-                  <button className="v2-btn v2-btn-secondary" style={{ padding: "6px 12px", fontSize: 12.5 }} disabled={stopAgent.isPending} onClick={() => void handleStop(agent.id, name)}>
+                  isAdmin && <button className="v2-btn v2-btn-secondary" style={{ padding: "6px 12px", fontSize: 12.5 }} disabled={stopAgent.isPending} onClick={() => void handleStop(agent.id, name)}>
                     {t("v2.stop")}
                   </button>
                 ) : (

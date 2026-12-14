@@ -5,7 +5,7 @@ import { useMe, exchangeOidcCookie } from "./api/auth";
 import { usePublicBranding, resolveAssetUrl } from "./api/settings";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AppShell } from "./components/layout/AppShell";
-import { I18nProvider, resolveEffectiveLocale } from "./lib/i18n";
+import { I18nProvider, resolveEffectiveLocale, useI18n } from "./lib/i18n";
 import {
   applyThemeToDocument,
   cachePublicThemeMode,
@@ -56,9 +56,22 @@ const V3AgentDetailPage = lazy(() => import("./v3/pages/V3AgentDetailPage").then
 const V3TasksPage = lazy(() => import("./v3/pages/V3TasksPage").then(m => ({ default: m.V3TasksPage })));
 
 function PageFallback() {
+  const { t } = useI18n();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 8_000);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
     <div className="flex min-h-[50vh] items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]" />
+      {slow ? (
+        <div role="alert" className="space-y-3 px-4 text-center">
+          <p>{t("dashboard.slowPage")}</p>
+          <button className="panel-button-secondary" onClick={() => window.location.reload()}>{t("v2.retry")}</button>
+        </div>
+      ) : (
+        <div role="status" aria-label={t("v2.loading")} className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]" />
+      )}
     </div>
   );
 }
@@ -140,7 +153,7 @@ export default function App() {
   }, [branding?.app_name, branding?.favicon_url, effectiveLocale, effectiveThemeMode]);
 
   if (!sessionReady) {
-    return <PageFallback />;
+    return <I18nProvider locale={effectiveLocale}><PageFallback /></I18nProvider>;
   }
 
   if (!token) {

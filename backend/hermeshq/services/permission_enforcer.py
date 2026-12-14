@@ -9,8 +9,22 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from hermeshq.models.agent import Agent
 from hermeshq.models.permission_policy import PermissionPolicy
+from hermeshq.services.egress_allowlist import domain_allowed
+from hermeshq.services.policy_store import policy_ids
 
-_FILE_TOOLS = {"read", "write", "edit", "file", "grep", "find", "ls"}
+_FILE_TOOLS = {
+    "read",
+    "write",
+    "edit",
+    "file",
+    "grep",
+    "find",
+    "ls",
+    "read_file",
+    "write_file",
+    "patch",
+    "search_files",
+}
 _SHELL_TOOLS = {"bash", "shell", "terminal"}
 _DELEGATION_TOOLS = {"delegate_task", "hq_delegate_task", "delegate", "handoff"}
 
@@ -26,7 +40,11 @@ _NETWORK_COMMAND_RE = re.compile(
     r"|(?:^|[\s;&|(])(?:[A-Za-z0-9_./@+-]+/)?(?:pip|pip3|npm|pnpm|yarn)\s+(?:install|add|publish)(?:\s|$)",
     re.IGNORECASE,
 )
-_URL_HOST_RE = re.compile(r"(?:https?|ftp)://([^/:\s]+)", re.IGNORECASE)
+_URL_HOST_RE = re.compile(r"""(?:https?|ftp)://([^/:\s?#'";|&]+)""", re.IGNORECASE)
+
+
+class PolicyConfigurationError(ValueError):
+    pass
 
 
 def enforceable_egress_domains(allow_domains: object) -> list[str]:
@@ -45,15 +63,35 @@ def enforceable_egress_domains(allow_domains: object) -> list[str]:
             continue
         if entry not in domains:
             domains.append(entry)
-    return domains
+    suffixes = [item for item in domains if item.startswith(".")]
+    return [item for item in domains if not any(item != other and domain_allowed(item, [other]) for other in suffixes)]
+
+
+def intersect_domains(lists: list[list[str]]) -> list[str]:
+    if not lists:
+        return []
+    candidates = sorted({item for entries in lists for item in entries})
+    shared = [
+        item
+        for item in candidates
+        if all(
+            any(
+                (not item.startswith(".") or entry.startswith(".")) and domain_allowed(item, [entry])
+                for entry in entries
+            )
+            for entries in lists
+        )
+    ]
+    return enforceable_egress_domains(shared)
+
+
+def destination_allowed(host: str, rules: dict) -> bool:
+    if domain_allowed(host, enforceable_egress_domains(rules.get("deny_domains"))):
+        return False
+    return not rules.get("deny_all") or domain_allowed(host, enforceable_egress_domains(rules.get("allow_domains")))
 
 
 def llm_egress_hosts(base_urls: list) -> list[str]:
-    """Squid-allowlist entries for the hosts an agent needs to reach its own model.
-
-    A deny_all policy must never sever the agent's LLM endpoint or it cannot
-    operate at all, so callers always union these into the per-execution
-    allowlist."""
     from urllib.parse import urlparse
 
     hosts: list[str] = []
@@ -69,7 +107,17 @@ def llm_egress_hosts(base_urls: list) -> list[str]:
     return hosts
 
 
-_HOST_ARGUMENT_RE = re.compile(r"(?:^|\s)(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?::\d+)?(?:[/\s]|$)")
+_HOST_ARGUMENT_RE = re.compile(
+    r"""(?:^|\s)['"]?(?:[A-Za-z0-9._-]+@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?::\d+)?(?=[/\s'";|&]|$)"""
+)
+
+
+def network_command_hosts(command: str) -> set[str] | None:
+    if not _NETWORK_COMMAND_RE.search(command):
+        return None
+    hosts = {match.lower().rstrip(".") for match in _URL_HOST_RE.findall(command)}
+    hosts.update(match.lower().rstrip(".") for match in _HOST_ARGUMENT_RE.findall(command))
+    return hosts
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,20 +139,25 @@ class PermissionEnforcer:
 
     async def get_policies(self, agent: Agent) -> list[PermissionPolicy]:
         """All policies assigned to the agent: primary first, then chained extras."""
-        ids: list[str] = []
-        if agent.permission_policy_id:
-            ids.append(agent.permission_policy_id)
-        for pid in getattr(agent, "permission_policy_ids", None) or []:
-            if isinstance(pid, str) and pid and pid not in ids:
-                ids.append(pid)
-        if not ids or self.session_factory is None:
+        try:
+            ids = policy_ids(
+                getattr(agent, "permission_policy_id", None), getattr(agent, "permission_policy_ids", None)
+            )
+        except ValueError as exc:
+            raise PolicyConfigurationError("Invalid agent policy references") from exc
+        if not ids:
             return []
+        if self.session_factory is None:
+            raise PolicyConfigurationError("Permission service unavailable")
         async with self.session_factory() as session:
             loaded: list[PermissionPolicy] = []
             for pid in ids:
                 policy = await session.get(PermissionPolicy, pid)
-                if policy is not None:
-                    loaded.append(policy)
+                if policy is None:
+                    raise PolicyConfigurationError("An assigned permission policy is missing")
+                if self._validate_policy(policy):
+                    raise PolicyConfigurationError(f"Invalid permission policy: {policy.name}")
+                loaded.append(policy)
             return loaded
 
     def _merge_policies(self, policies: list[PermissionPolicy]) -> PermissionPolicy | None:
@@ -130,7 +183,8 @@ class PermissionEnforcer:
         cmd_allow: list[str] = []
         cmd_deny: list[str] = []
         approval: list[str] = []
-        deny_all = False
+        explicit_network = False
+        deny_delegation = False
         domain_lists: list[list[str]] = []
         deny_domains: list[str] = []
         names: list[str] = []
@@ -138,6 +192,7 @@ class PermissionEnforcer:
         for p in policies:
             names.append(p.name)
             tr = p.tool_rules or {}
+            deny_delegation |= tr.get("deny_delegation") is True
             tool_allow = union(tool_allow, self._patterns(tr.get("allow")))
             tool_deny = union(tool_deny, self._patterns(tr.get("deny")))
             pr = p.path_rules or {}
@@ -149,31 +204,36 @@ class PermissionEnforcer:
             ar = p.approval_rules or {}
             approval = union(approval, self._patterns(ar.get("require_approval_for")))
             nr = p.network_rules or {}
-            deny_domains = union(deny_domains, self._patterns(nr.get("deny_domains")))
+            if "deny_all" not in nr:
+                continue
+            explicit_network = True
+            deny_domains = union(deny_domains, enforceable_egress_domains(nr.get("deny_domains")))
             if nr.get("deny_all"):
-                deny_all = True
-                domain_lists.append(self._patterns(nr.get("allow_domains")))
+                domain_lists.append(enforceable_egress_domains(nr.get("allow_domains")))
 
-        if domain_lists:
-            allow_domains: list[str] = []
-            for domain in domain_lists[0]:
-                if all(domain in lst for lst in domain_lists[1:]):
-                    allow_domains.append(domain)
-        else:
-            allow_domains = []
+        network = (
+            {
+                "allow_domains": intersect_domains(domain_lists),
+                "deny_all": bool(domain_lists),
+                "deny_domains": enforceable_egress_domains(deny_domains),
+            }
+            if explicit_network
+            else {"inherit": True}
+        )
 
         return PermissionPolicy(
             id="chained",
             name=" + ".join(names),
             description=f"Chained policies: {', '.join(names)}",
-            tool_rules={"allow": tool_allow, "deny": tool_deny},
+            tool_rules={"allow": tool_allow, "deny": tool_deny, "deny_delegation": deny_delegation},
             path_rules={"allow_paths": path_allow, "deny_paths": path_deny},
             command_rules={"allow": cmd_allow, "deny": cmd_deny},
-            network_rules={"allow_domains": allow_domains, "deny_all": deny_all, "deny_domains": deny_domains},
+            network_rules=network,
             approval_rules={
                 "require_approval_for": approval,
                 "auto_approve_threshold": min(
-                    (p.approval_rules or {}).get("auto_approve_threshold", "medium") for p in policies
+                    ((p.approval_rules or {}).get("auto_approve_threshold", "medium") for p in policies),
+                    key=lambda level: {"low": 0, "medium": 1, "high": 2}.get(level, -1),
                 )
                 if policies
                 else "medium",
@@ -188,22 +248,18 @@ class PermissionEnforcer:
         tool_input: dict,
         master_agent: Agent | None = None,
     ) -> PermissionDecision:
-        if _is_delegation_tool(tool_name):
+        try:
             policy = await self.get_policy(agent)
-            rules = (policy.tool_rules or {}) if policy is not None else {}
-            if isinstance(rules, dict) and rules.get("deny_delegation") is True:
-                return PermissionDecision(
-                    False,
-                    f"Delegation is disabled by policy '{policy.name}'",
-                    policy_name=policy.name,
-                )
-            return PermissionDecision(True)
-        policy = await self.get_policy(agent)
+        except PolicyConfigurationError as exc:
+            return PermissionDecision(False, str(exc))
         decision = self.evaluate_policy(agent, policy, tool_name, tool_input)
         if not decision.allowed:
             return decision
         if master_agent is not None and master_agent.id != agent.id:
-            master_policy = await self.get_policy(master_agent)
+            try:
+                master_policy = await self.get_policy(master_agent)
+            except PolicyConfigurationError as exc:
+                return PermissionDecision(False, str(exc))
             if master_policy is not None:
                 master_decision = self.evaluate_policy(master_agent, master_policy, tool_name, tool_input)
                 if not master_decision.allowed:
@@ -212,6 +268,8 @@ class PermissionEnforcer:
                         f"{master_decision.reason} (inherited from master agent '{master_agent.name}')",
                         policy_name=master_decision.policy_name,
                     )
+                if master_decision.requires_approval:
+                    return master_decision
         return decision
 
     def evaluate_policy(
@@ -221,7 +279,7 @@ class PermissionEnforcer:
         tool_name: str,
         tool_input: dict,
     ) -> PermissionDecision:
-        tool_name = tool_name.strip()
+        tool_name = tool_name.strip().lower()
         if not tool_name:
             return PermissionDecision(False, "Tool name is required")
         if policy is None:
@@ -234,6 +292,10 @@ class PermissionEnforcer:
                 policy_name=policy.name,
             )
 
+        if _is_delegation_tool(tool_name) and (policy.tool_rules or {}).get("deny_delegation"):
+            return PermissionDecision(
+                False, f"Delegation is disabled by policy '{policy.name}'", policy_name=policy.name
+            )
         value = self._tool_value(agent, tool_name, tool_input)
         tool_subjects = [tool_name]
         if value:
@@ -283,19 +345,10 @@ class PermissionEnforcer:
     def apply_runtime_approval(decision: PermissionDecision, approval_mode: str | None) -> PermissionDecision:
         if not decision.allowed or not decision.requires_approval:
             return decision
-        mode = (approval_mode or "inherit").strip().lower().replace("_", "-")
-        if mode in {"inherit", "off", "on-failure"}:
-            return replace(decision, requires_approval=False)
-        if mode == "on-request":
-            return replace(
-                decision,
-                allowed=False,
-                reason="Manual approval is required but no human approval channel is available",
-            )
         return replace(
             decision,
             allowed=False,
-            reason=f"Unsupported approval mode '{approval_mode}'",
+            reason="Manual approval is required by policy; this operation has no approval channel",
         )
 
     def _check_allow_deny(
@@ -318,17 +371,10 @@ class PermissionEnforcer:
 
     def _check_network_rules(self, policy: PermissionPolicy, command: str) -> tuple[bool, str | None]:
         rules = policy.network_rules or {}
-        if not rules.get("deny_all") or not _NETWORK_COMMAND_RE.search(command):
+        hosts = network_command_hosts(command)
+        if hosts is None:
             return True, None
-        allowed_domains = self._patterns(rules.get("allow_domains", []))
-        hosts = {match.lower().rstrip(".") for match in _URL_HOST_RE.findall(command)}
-        if not hosts:
-            hosts.update(match.lower().rstrip(".") for match in _HOST_ARGUMENT_RE.findall(command))
-        if (
-            hosts
-            and allowed_domains
-            and all(any(self._matches(host, pattern.lower()) for pattern in allowed_domains) for host in hosts)
-        ):
+        if (hosts or not rules.get("deny_all")) and all(destination_allowed(host, rules) for host in hosts):
             return True, None
         return False, f"Network access denied by policy '{policy.name}'"
 
@@ -373,7 +419,7 @@ class PermissionEnforcer:
             "tool_rules": ("allow", "deny"),
             "path_rules": ("allow_paths", "deny_paths"),
             "command_rules": ("allow", "deny"),
-            "network_rules": ("allow_domains",),
+            "network_rules": ("allow_domains", "deny_domains"),
             "approval_rules": ("require_approval_for",),
         }
         for attribute, fields in list_fields.items():
@@ -389,8 +435,16 @@ class PermissionEnforcer:
                 ):
                     return f"{attribute}.{field} must be a list of strings"
         network_rules = policy.network_rules or {}
-        if "deny_all" in network_rules and not isinstance(network_rules["deny_all"], bool):
-            return "network_rules.deny_all must be a boolean"
+        from hermeshq.schemas.permission_policy import validate_network
+
+        try:
+            validate_network(dict(network_rules))
+        except ValueError as exc:
+            return str(exc)
+        if "deny_all" not in network_rules and (
+            network_rules.get("deny_domains") or network_rules.get("allow_domains")
+        ):
+            return "Missing network mode"
         tool_rules = policy.tool_rules or {}
         if "deny_delegation" in tool_rules and not isinstance(tool_rules["deny_delegation"], bool):
             return "tool_rules.deny_delegation must be a boolean"

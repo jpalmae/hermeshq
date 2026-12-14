@@ -19,7 +19,7 @@ from hermeshq.models.task import Task
 from hermeshq.models.user import User
 from hermeshq.models.user_m365_token import UserM365Token
 from hermeshq.schemas.diagnostics import AgentDiagnostics, DiagnosticCheck
-from hermeshq.services.egress_policy import permisos_efectivos
+from hermeshq.services.egress_policy import effective_settings, network_revision
 from hermeshq.services.managed_capabilities import list_managed_integrations
 from hermeshq.services.managed_integration_config import build_trusted_integration_config
 from hermeshq.services.provider_catalog import normalize_runtime_provider
@@ -95,6 +95,7 @@ async def model_settings(db: AsyncSession, agent: Agent) -> ModelSettings:
         agent.system_prompt,
         agent.permission_policy_id,
         agent.permission_policy_ids,
+        await network_revision(db, agent),
         provider.updated_at if provider else None,
     )
     return ModelSettings(name, model, host or "", credential, revision)
@@ -277,12 +278,15 @@ async def diagnostics(db: AsyncSession, agent: Agent, user: User, state, enabled
                 task_id=task_id,
             )
         )
-    policy = await state.permission_enforcer.get_policy(agent)
-    effective = permisos_efectivos(agent, policy)
+    effective = await effective_settings(db, state.permission_enforcer, agent)
     network = effective["network"]
     checks.append(
         DiagnosticCheck(
-            area="network", value=network["source"], status="configured", reason=network["mode"], target="permissions"
+            area="network",
+            value=effective.get("policy_error") or network["source"],
+            status="problem" if effective.get("policy_error") or effective.get("blocked_model_hosts") else "configured",
+            reason=network["mode"],
+            target="permissions",
         )
     )
     tools = await db.scalars(

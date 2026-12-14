@@ -297,7 +297,7 @@ def _apply_bundle_to(home: Path, agent: dict, guard: dict, bundle: dict) -> None
     home.mkdir(parents=True, exist_ok=True)
     guard_env = guard.get("env", {})
     env_lines = [f"{key}={value}" for key, value in guard_env.items()]
-    env_lines.append(f"HERMESHQ_GUARD_FAIL_MODE={guard.get('fail_mode', 'fail-open')}")
+    env_lines.append("HERMESHQ_GUARD_FAIL_MODE=fail-closed")
     llm_proxy = bundle.get("llm_proxy") or {}
     if llm_proxy.get("enabled") and llm_proxy.get("api_key"):
         env_lines.append(f"OPENAI_API_KEY={llm_proxy['api_key']}")
@@ -575,9 +575,7 @@ def main() -> int:
     enroll_parser.add_argument(
         "--home", default=None, help="HERMES_HOME for the agent (default ~/.hermes-hq/agents/<id>)"
     )
-    enroll_parser.add_argument(
-        "--fail-mode", default="fail-open", help="fail-open | fail-closed | fail-grace:<seconds>"
-    )
+    enroll_parser.add_argument("--fail-mode", default="fail-closed", choices=["fail-closed"])
     enroll_parser.set_defaults(func=cmd_enroll)
 
     activate_parser = subparsers.add_parser("activate", help="Activate a pending device with an enrollment token")

@@ -15,10 +15,12 @@ from hermeshq.core.security import require_admin
 from hermeshq.database import get_db_session
 from hermeshq.models.agent import Agent
 from hermeshq.models.app_settings import AppSettings
+from hermeshq.models.audit_log import AuditLog
 from hermeshq.models.user import User
 from hermeshq.schemas.settings import (
     AppSettingsRead,
     AppSettingsUpdate,
+    EgressChange,
     EgressExtrasUpdate,
     EgressRead,
     GenerateOverrideRequest,
@@ -30,6 +32,7 @@ from hermeshq.schemas.settings import (
 )
 from hermeshq.services.audit import extract_ip, record_audit, redact_sensitive
 from hermeshq.services.egress_allowlist import (
+    allowlist_revision,
     effective_allowlist,
     normalizar_dominios_de_lista,
     parse_env_allowlist,
@@ -539,23 +542,60 @@ services:
     )
 
 
-async def _egress_read(applied: bool, db: AsyncSession) -> EgressRead:
+async def _egress_read(request: Request, db: AsyncSession) -> EgressRead:
     desde_entorno = parse_env_allowlist(settings)
     extras = await effective_allowlist(db, settings)
+    revision = allowlist_revision(extras)
+    client = getattr(request.app.state, "runtime_runner_client", None)
+    proxy_revision = None
+    if client is not None:
+        try:
+            proxy_revision = allowlist_revision(await client.read_egress_allowlist())
+        except Exception:
+            logger.warning("Could not verify runtime egress allowlist")
+    events = await db.scalars(
+        select(AuditLog)
+        .where(AuditLog.action == "settings.egress.update", AuditLog.target_id == "egress")
+        .order_by(AuditLog.created_at.desc())
+        .limit(20)
+    )
+    history = []
+    for event in events:
+        before = set((event.old_value or {}).get("extras") or [])
+        after = set((event.new_value or {}).get("extras") or [])
+        history.append(
+            EgressChange(
+                at=event.created_at,
+                actor=event.actor_username,
+                added=sorted(after - before),
+                removed=sorted(before - after),
+            )
+        )
     return EgressRead(
+        history=history,
         from_environment=desde_entorno,
         extras=[entry for entry in extras if entry not in desde_entorno],
         effective=extras,
-        applied=applied,
+        revision=revision,
+        proxy_revision=proxy_revision,
+        applied=revision == proxy_revision,
     )
 
 
 @router.get("/egress", response_model=EgressRead)
 async def read_egress(
+    request: Request,
     admin_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
 ) -> EgressRead:
-    return await _egress_read(True, db)
+    return await _egress_read(request, db)
+
+
+@router.post("/egress/sync", response_model=EgressRead)
+async def sync_egress(
+    request: Request, _: User = Depends(require_admin), db: AsyncSession = Depends(get_db_session)
+) -> EgressRead:
+    return await _sync_egress(request, db)
 
 
 @router.put("/egress/extras", response_model=EgressRead)
@@ -574,8 +614,16 @@ async def update_egress_extras(
         ]
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    combined = [*desde_entorno, *extras]
+    if len(combined) > 256 or sum(map(len, combined)) > 16384:
+        raise HTTPException(422, "Domain list exceeds the runtime limit")
     item = await _get_or_create_settings(db)
+    await db.refresh(item, with_for_update=True)
     old_extras = list(item.egress_extra_allowlist or [])
+    if payload.expected_revision is not None and payload.expected_revision != allowlist_revision(
+        [*desde_entorno, *old_extras]
+    ):
+        raise HTTPException(409, "La lista ha cambiado. Vuelve a cargarla antes de guardar.")
     item.egress_extra_allowlist = extras
     await record_audit(
         db,
@@ -590,12 +638,14 @@ async def update_egress_extras(
         new_value={"extras": extras},
     )
     await db.commit()
+    return await _sync_egress(request, db)
+
+
+async def _sync_egress(request: Request, db: AsyncSession) -> EgressRead:
     client = getattr(request.app.state, "runtime_runner_client", None)
-    applied = True
     if client is not None:
         try:
             await push_allowlist_to_runner(client, db, settings)
         except Exception:
             logger.exception("Could not push the egress allowlist to the runtime runner")
-            applied = False
-    return await _egress_read(applied, db)
+    return await _egress_read(request, db)

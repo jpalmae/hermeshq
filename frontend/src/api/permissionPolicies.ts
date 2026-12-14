@@ -9,6 +9,7 @@ export interface PermissionPolicy {
   tool_rules: {
     allow?: string[];
     deny?: string[];
+    deny_delegation?: boolean;
   };
   path_rules: {
     allow_paths?: string[];
@@ -19,6 +20,7 @@ export interface PermissionPolicy {
     deny?: string[];
   };
   network_rules: {
+    inherit?: boolean;
     allow_domains?: string[];
     deny_domains?: string[];
     deny_all?: boolean;
@@ -34,12 +36,20 @@ export interface PermissionPolicy {
 
 export interface PermissionPolicyCreate {
   name: string;
-  description?: string;
-  tool_rules?: Record<string, string[]>;
-  path_rules?: Record<string, string[]>;
-  command_rules?: Record<string, string[]>;
-  network_rules?: Record<string, unknown>;
-  approval_rules?: Record<string, unknown>;
+  description?: string | null;
+  tool_rules?: PermissionPolicy["tool_rules"];
+  path_rules?: PermissionPolicy["path_rules"];
+  command_rules?: PermissionPolicy["command_rules"];
+  network_rules?: PermissionPolicy["network_rules"];
+  approval_rules?: PermissionPolicy["approval_rules"];
+}
+
+export type PolicyChange = Partial<PermissionPolicyCreate> & { expected_updated_at?: string };
+
+export interface PolicyImpact {
+  agents: string[];
+  templates: string[];
+  history: { id: string; at: string; actor: string; previous: PermissionPolicyCreate }[];
 }
 
 export interface PermissionTestResult {
@@ -48,6 +58,7 @@ export interface PermissionTestResult {
   policy_name: string | null;
   requires_approval: boolean;
   tool_loaded?: boolean | null;
+  indeterminate?: boolean;
 }
 
 export type EffectiveNetworkMode = "open" | "closed" | "installation";
@@ -57,6 +68,34 @@ export interface EffectivePermissions {
   toolsets: string[];
   disabled_toolsets: string[];
   full_access: boolean;
+  model_hosts: string[];
+  blocked_model_hosts: string[];
+  policy_error?: string | null;
+  revision: string;
+}
+
+export function usePolicyImpact(id?: string) {
+  return useQuery({
+    enabled: !!id,
+    queryKey: ["policy-impact", id],
+    queryFn: async () => (await apiClient.get<PolicyImpact>(`/permission-policies/${id}/impact`)).data,
+    retry: false,
+  });
+}
+
+export function useRestorePolicy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, version, updatedAt }: { id: string; version: string; updatedAt: string }) =>
+      (await apiClient.post<PermissionPolicy>(`/permission-policies/${id}/restore/${version}`, null, {
+        params: { expected_updated_at: updatedAt },
+      })).data,
+    onSuccess: async () => {
+      await Promise.all(["permission-policies", "effective-permissions", "policy-impact", "agents"].map(
+        key => qc.invalidateQueries({ queryKey: [key] }),
+      ));
+    },
+  });
 }
 
 export function usePermissionPolicies() {
@@ -86,13 +125,15 @@ export function useCreatePermissionPolicy() {
 export function useUpdatePermissionPolicy() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: Partial<PermissionPolicyCreate> }) => {
+    mutationFn: async ({ id, payload }: { id: string; payload: PolicyChange }) => {
       const { data } = await apiClient.put<PermissionPolicy>(`/permission-policies/${id}`, payload);
       return data;
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["permission-policies"] });
       await qc.invalidateQueries({ queryKey: ["effective-permissions"] });
+      await qc.invalidateQueries({ queryKey: ["policy-impact"] });
+      await qc.invalidateQueries({ queryKey: ["agents"] });
     },
   });
 }

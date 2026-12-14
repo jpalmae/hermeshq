@@ -140,8 +140,8 @@ class PiInstallationManager:
                   signal: AbortSignal.timeout(5000),
                 });
                 if (!res.ok) return { allowed: false, reason: `Policy service returned HTTP ${res.status}` };
-                const data = await res.json() as { allowed?: boolean; reason?: string | null };
-                if (data.allowed !== true) {
+                const data = await res.json() as { allowed?: boolean; requires_approval?: boolean; reason?: string | null };
+                if (data.allowed !== true || data.requires_approval !== false) {
                   return { allowed: false, reason: data.reason ?? "Tool call denied by HermesHQ policy" };
                 }
                 return { allowed: true, reason: null };

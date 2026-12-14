@@ -208,15 +208,20 @@ export interface EgressSettings {
   extras: string[];
   effective: string[];
   applied: boolean;
+  revision: string;
+  proxy_revision: string | null;
+  history: { at: string; actor: string | null; added: string[]; removed: string[] }[];
 }
 
 export function useEgressSettings(enabled = true) {
   return useQuery({
     queryKey: ["settings", "egress"],
-    queryFn: async () => {
-      const { data } = await apiClient.get<EgressSettings>("/settings/egress");
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<EgressSettings>("/settings/egress", { signal, timeout: 8_000 });
       return data;
     },
+    refetchInterval: 60_000,
+    retry: false,
     enabled,
   });
 }
@@ -224,14 +229,17 @@ export function useEgressSettings(enabled = true) {
 export function useUpdateEgressExtras() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (extras: string[]) => {
-      const { data } = await apiClient.put<EgressSettings>("/settings/egress/extras", { extras });
+    mutationFn: async (draft: { extras: string[]; expected_revision: string } | null) => {
+      const { data } = draft === null
+        ? await apiClient.post<EgressSettings>("/settings/egress/sync")
+        : await apiClient.put<EgressSettings>("/settings/egress/extras", draft);
       return data;
     },
     onSuccess: async (data) => {
       queryClient.setQueryData(["settings", "egress"], data);
       await queryClient.invalidateQueries({ queryKey: ["settings", "egress"] });
       await queryClient.invalidateQueries({ queryKey: ["effective-permissions"] });
+      await queryClient.invalidateQueries({ queryKey: ["agents"] });
     },
   });
 }

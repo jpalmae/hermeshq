@@ -6,31 +6,37 @@ import {
   useEffectivePermissions,
   useTestPermission,
   type EffectiveNetworkMode,
+  type PermissionTestResult,
 } from "../../api/permissionPolicies";
 import { useUpdateAgent } from "../../api/agents";
 import type { Agent } from "../../types/api";
 import { v2toast, extractErrorMessage } from "../toast";
 import { useI18n } from "../../lib/i18n";
 
+const reasons: Record<string, string> = {
+  "Invalid host": "Introduce un dominio válido, sin protocolo ni ruta.",
+  "Unknown destination": "No se pudo identificar el destino del comando.",
+  "Private destination": "La red de las tareas no permite este destino privado.",
+  "Matched network policy": "La política de red permite este destino.",
+  "Destination denied by network policy": "La política de red bloquea este destino.",
+  "Manual approval is required by policy; this operation has no approval channel": "Esta acción requiere aprobación humana. Queda bloqueada porque no hay un canal de aprobación.",
+  "An assigned permission policy is missing": "Falta una política asignada.",
+};
+
 export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
   const { t, locale } = useI18n();
-  const { data: policies } = usePermissionPolicies();
+  const { data: policies, isError, refetch, isLoading } = usePermissionPolicies();
   const testPermission = useTestPermission();
   const updateAgent = useUpdateAgent();
   const [testTool, setTestTool] = useState("bash");
   const [testInput, setTestInput] = useState("ls -la");
-  const [testResult, setTestResult] = useState<{
-    allowed: boolean;
-    reason: string | null;
-    policy_name: string | null;
-    requires_approval: boolean;
-    tool_loaded?: boolean | null;
-  } | null>(null);
+  const [testResult, setTestResult] = useState<PermissionTestResult | null>(null);
 
   const primaryId = agent.permission_policy_id ?? "";
-  const chainedIds = ((agent as unknown as { permission_policy_ids?: string[] }).permission_policy_ids ?? []);
-  const assignedIds = [primaryId, ...chainedIds].filter(Boolean);
-  const assignedPolicies = (policies ?? []).filter((p) => assignedIds.includes(p.id));
+  const chainedIds = agent.permission_policy_ids ?? [];
+  const assignedIds = Array.from(new Set([primaryId, ...chainedIds].filter(Boolean)));
+  const assignedPolicies = assignedIds.map(id => policies?.find(p => p.id === id)).filter(p => p !== undefined);
+  const missingIds = policies ? assignedIds.filter(id => !policies.some(p => p.id === id)) : [];
   const availablePolicies = (policies ?? []).filter((p) => !assignedIds.includes(p.id));
 
   async function savePolicySets(nextPrimary: string, nextChained: string[]) {
@@ -53,19 +59,20 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
   }
 
   async function handleRemovePolicy(policyId: string) {
-    const nextPrimary = policyId === primaryId ? (chainedIds[0] ?? "") : primaryId;
-    const nextChained = chainedIds.filter((id) => id !== policyId && id !== nextPrimary);
+    const remaining = assignedIds.filter(id => id !== policyId && !missingIds.includes(id));
+    const [nextPrimary = "", ...nextChained] = remaining;
     await savePolicySets(nextPrimary, nextChained);
   }
 
   const commandTool = ["bash", "terminal"].includes(testTool);
+  const networkTest = testTool === "network";
   async function handleTest() {
     setTestResult(null);
     try {
       const result = await testPermission.mutateAsync({
         agentId: agent.id,
         tool: testTool,
-        input: commandTool ? { command: testInput } : { path: testInput },
+        input: networkTest ? { host: testInput.trim() } : commandTool ? { command: testInput } : { path: testInput },
       });
       setTestResult(result);
     } catch (e) {
@@ -74,7 +81,7 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
   }
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
+    <div className="v2-check-grid">
       <NetworkCard agent={agent} isAdmin={isAdmin} />
 
       <section className="v2-card">
@@ -85,7 +92,12 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
           </Link>}
         </div>
         <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {assignedPolicies.length > 0 ? (
+          {!!missingIds.length && <div className="v2-refresh-alert" role="alert">
+            {locale === "es" ? "Faltan políticas. Las ejecuciones están bloqueadas." : "Missing policies. Runs are blocked."}
+            {isAdmin && <button className="v2-btn v2-btn-secondary" disabled={updateAgent.isPending}
+              onClick={() => void handleRemovePolicy(missingIds[0])}>{locale === "es" ? "Quitar referencias rotas" : "Remove broken references"}</button>}
+          </div>}
+          {isLoading ? t("v2.loading") : isError ? <button className="v2-btn" onClick={() => void refetch()}>{t("v2.retry")}</button> : assignedPolicies.length > 0 ? (
             <>
               {assignedPolicies.length > 1 ? (
                 <p className="v2-field-hint">{t("v2.chainHint")}</p>
@@ -126,8 +138,15 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
                     <span>{t("v2.toolsAllowed")}: {policy.tool_rules?.allow?.length ?? 0}</span>
                     <span>{t("v2.commandsDenied")}: {policy.command_rules?.deny?.length ?? 0}</span>
                     <span>{t("v2.pathsProtected")}: {policy.path_rules?.deny_paths?.length ?? 0}</span>
-                    {policy.network_rules?.deny_all ? <span style={{ color: "var(--v2-danger)" }}>{t("v2.networkBlocked")}</span> : null}
+                    <span>{t(policy.network_rules?.deny_all === undefined ? "v2.networkSourceInstallation" : policy.network_rules.deny_all ? "v2.networkClosed" : "v2.networkOpen")}</span>
                   </div>
+                  <details>
+                    <summary>{locale === "es" ? "Ver reglas" : "View rules"}</summary>
+                    <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({
+                      tool_rules: policy.tool_rules, command_rules: policy.command_rules, path_rules: policy.path_rules,
+                      approval_rules: policy.approval_rules, network_rules: policy.network_rules,
+                    }, null, 2)}</pre>
+                  </details>
                 </div>
               ))}
 
@@ -142,7 +161,7 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
                 </div>
               ) : null}
             </>
-          ) : (
+          ) : missingIds.length ? null : (
             <div style={{ textAlign: "center", padding: "20px 0", color: "var(--v2-text-muted)" }}>
               <p style={{ marginBottom: 12 }}>{t("v2.noPolicyAssigned")}</p>
               {isAdmin && (policies ?? []).length > 0 ? (
@@ -171,10 +190,13 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
             <label className="v2-field-label">{t("v2.tool")}</label>
             <select aria-label={t("v2.tool")} className="v2-select" value={testTool} disabled={testPermission.isPending} onChange={(e) => {setTestTool(e.target.value); setTestInput(""); setTestResult(null);}}>
               <option value="read">read</option>
+              <option value="read_file">read_file</option>
+              <option value="write_file">write_file</option>
               <option value="write">write</option>
               <option value="edit">edit</option>
               <option value="bash">bash</option>
               <option value="terminal">terminal</option>
+              <option value="network">{locale === "es" ? "Destino web" : "Web destination"}</option>
               <option value="grep">grep</option>
               <option value="find">find</option>
               <option value="ls">ls</option>
@@ -182,7 +204,8 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
           </div>
           <div className="v2-field">
             <label className="v2-field-label">{t("v2.input")}</label>
-            <input aria-label={t("v2.input")} className="v2-input v2-mono" value={testInput} disabled={testPermission.isPending} onChange={(e) => {setTestInput(e.target.value); setTestResult(null);}} placeholder={commandTool ? "ls -la" : "/workspace/file.txt"} />
+            <input aria-label={t("v2.input")} className="v2-input v2-mono" value={testInput} disabled={testPermission.isPending} onChange={(e) => {setTestInput(e.target.value); setTestResult(null);}} placeholder={networkTest ? "api.example.com" : commandTool ? "ls -la" : "/workspace/file.txt"} />
+            {networkTest && <p className="v2-field-hint">{locale === "es" ? "Solo nombre de dominio. No prueba DNS ni conectividad." : "Host name only. DNS and connectivity are not tested."}</p>}
           </div>
           <button className="v2-btn v2-btn-primary" onClick={() => void handleTest()} disabled={testPermission.isPending || !testInput.trim()}>
             {testPermission.isPending ? t("v2.testing") : t("v2.test")}
@@ -191,13 +214,13 @@ export function V2AgentPermissionsTab({ agent, isAdmin }: { agent: Agent; isAdmi
           {testResult ? (
             <div style={{ padding: "12px 16px", borderRadius: 8, background: testResult.allowed ? "var(--v2-success-subtle)" : "var(--v2-danger-subtle)", border: `1px solid ${testResult.allowed ? "var(--v2-success)" : "var(--v2-danger)"}` }}>
               <code>{testTool} · {testInput}</code>
-              {testResult.tool_loaded == null && <p>{locale === "es" ? "Disponibilidad sin comprobar" : "Availability unverified"}</p>}
+              {!networkTest && testResult.tool_loaded == null && <p>{locale === "es" ? "Disponibilidad sin comprobar" : "Availability unverified"}</p>}
               <div style={{ fontSize: 13, fontWeight: 620, color: testResult.allowed ? "var(--v2-success)" : "var(--v2-danger)", marginBottom: 4 }}>
-                {testResult.allowed ? t("v2.allowed") : t("v2.blocked")}
+                {testResult.indeterminate ? (locale === "es" ? "Indeterminado" : "Undetermined") : testResult.allowed ? t("v2.allowed") : t("v2.blocked")}
                 {testResult.requires_approval ? ` · ${t("v2.requiresApproval")}` : ""}
               </div>
               {testResult.reason ? (
-                <div style={{ fontSize: 12.5, color: "var(--v2-text-secondary)" }}>{testResult.reason}</div>
+                <div style={{ fontSize: 12.5, color: "var(--v2-text-secondary)" }}>{locale === "es" ? reasons[testResult.reason] ?? testResult.reason : testResult.reason}</div>
               ) : null}
               {testResult.policy_name ? (
                 <div style={{ fontSize: 11, color: "var(--v2-text-muted)", marginTop: 4 }}>{t("v2.policy")}: {testResult.policy_name}</div>
@@ -230,7 +253,7 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
   };
   const [titulo, descripcion, color] = red ? descripciones[red.mode] : descripciones.installation;
   const politica = red?.source.startsWith("policy:") ? red.source.slice("policy:".length) : null;
-  const dominios = red?.mode === "closed" ? red.allow_domains : red?.mode === "open" ? red.deny_domains : [];
+  const dominios = red?.mode === "open" ? red.deny_domains : red?.allow_domains ?? [];
 
   return (
     <section className="v2-card" style={{ gridColumn: "1 / -1" }}>
@@ -250,17 +273,24 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
         ) : null}
       </div>
       <div className="v2-card-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        {red ? (
+        {efectivos.data?.policy_error ? <p role="alert">{locale === "es" ? reasons[efectivos.data.policy_error] ?? efectivos.data.policy_error : efectivos.data.policy_error}</p> : red ? (
           <>
             <div style={{ fontSize: 15, fontWeight: 620, color }}>{t(titulo)}</div>
             <p style={{ fontSize: 12.5, color: "var(--v2-text-secondary)" }}>{t(descripcion)}</p>
             <p className="v2-field-hint">
               {t("v2.networkSource")}: {politica ?? t("v2.networkSourceInstallation")}
             </p>
+            <p className="v2-field-hint">{locale === "es" ? "Perfil" : "Profile"}: {agent.runtime_profile} · {efectivos.data?.revision?.slice(0, 12)}</p>
+            <p className="v2-field-hint">{locale === "es"
+              ? "Esta red se aplica a las tareas. Los gateways usan la lista de la instalación. Las integraciones del servidor y los dispositivos tienen su propia red."
+              : "This network applies to runs. Gateways use the installation list. Server integrations and devices have their own network."}</p>
+            {!!efectivos.data?.model_hosts?.length && <p>{locale === "es" ? "Modelo y respaldo" : "Model and fallback"}: {efectivos.data.model_hosts.join(", ")}</p>}
+            {!!efectivos.data?.blocked_model_hosts?.length && <p role="alert">{locale === "es" ? "Modelo bloqueado por la red" : "Model blocked by network"}: {efectivos.data.blocked_model_hosts.join(", ")}</p>}
             <p className="v2-field-hint">{locale === "es" ? "Configuración para la próxima ejecución" : "Configuration for the next run"} · {agent.runtime_type ?? "hermes"}: {efectivos.data?.full_access ? (locale === "es" ? "Todas salvo exclusiones" : "All except exclusions") : efectivos.data?.toolsets?.join(", ") || "—"}</p>
             {!!efectivos.data?.disabled_toolsets?.length && <p className="v2-field-hint">{locale === "es" ? "Exclusiones" : "Excluded"}: {efectivos.data.disabled_toolsets.join(", ")}</p>}
             {dominios.length > 0 ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                <span>{t(red.mode === "open" ? "v2.deniedDomains" : "v2.allowedDomains")}:</span>
                 {dominios.map((dominio) => (
                   <span
                     key={dominio}
@@ -272,6 +302,7 @@ function NetworkCard({ agent, isAdmin }: { agent: Agent; isAdmin: boolean }) {
                 ))}
               </div>
             ) : null}
+            {red.mode === "closed" && red.deny_domains.length > 0 && <p>{t("v2.deniedDomains")}: {red.deny_domains.join(", ")}</p>}
             {red.mode === "open" && dominios.length === 0 ? (
               <p className="v2-field-hint">{t("v2.noDeniedDomains")}</p>
             ) : null}

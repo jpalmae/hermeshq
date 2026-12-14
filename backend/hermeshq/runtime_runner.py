@@ -449,7 +449,7 @@ async def _reconcile_gateway_networks() -> None:
         ):
             with contextlib.suppress(RuntimeError, TimeoutError):
                 await _docker_output("network", "connect", "--alias", alias, network_name, container)
-    if _egress_allowlist_domains:
+    if _egress_allowlist_domains is not None:
         with contextlib.suppress(RuntimeError, TimeoutError):
             egress_id = await _docker_output("inspect", "--format", "{{.Id}}", egress_container)
             if egress_id != _egress_allowlist_applied_to:
@@ -468,8 +468,9 @@ async def _reconcile_gateway_networks_loop() -> None:
             continue
 
 
-_egress_allowlist_domains: list[str] = []
+_egress_allowlist_domains: list[str] | None = None
 _egress_allowlist_applied_to: str = ""
+_egress_lock = asyncio.Lock()
 
 
 class EgressAllowlistRequest(BaseModel):
@@ -628,10 +629,24 @@ async def _ensure_ssh_relay_attached(agent_id: UUID, network_name: str) -> None:
 
 async def _apply_egress_allowlist(egress_container: str) -> None:
     global _egress_allowlist_applied_to
-    quoted = " ".join(f"'{item}'" for item in _egress_allowlist_domains)
-    script = f"printf '%s\\n' {quoted} > /tmp/allowed_domains && kill -HUP \"$(cat /tmp/squid.pid)\""
-    await _docker_output("exec", egress_container, "sh", "-c", script)
-    _egress_allowlist_applied_to = await _docker_output("inspect", "--format", "{{.Id}}", egress_container)
+    async with _egress_lock:
+        domains = _egress_allowlist_domains
+        if domains is None:
+            return
+        script = (
+            "set -e\n"
+            "cp /tmp/allowed_domains /tmp/previous_domains\n"
+            "trap 'mv /tmp/previous_domains /tmp/allowed_domains' EXIT\n"
+            "printf '%s\\n' \"$@\" > /tmp/next_domains\n"
+            "mv /tmp/next_domains /tmp/allowed_domains\n"
+            "squid -k parse -f /etc/squid/squid.conf\n"
+            'kill -HUP "$(cat /tmp/squid.pid)"\n'
+            "trap - EXIT\n"
+            "rm -f /tmp/previous_domains"
+        )
+        _egress_allowlist_applied_to = ""
+        await _docker_output("exec", egress_container, "sh", "-c", script, "sh", *(domains or ["blocked.invalid"]))
+        _egress_allowlist_applied_to = await _docker_output("inspect", "--format", "{{.Id}}", egress_container)
 
 
 def _redact_runtime_error(error: str, request: RuntimeEnvironmentRequest) -> str:
@@ -1008,6 +1023,7 @@ async def stop_execution(
     _authorize(x_runtime_runner_token)
     container_name, network_name = _execution_resource_names(execution_id)
     await _remove_container(container_name)
+    await _remove_container(f"hq-egress-{execution_id.hex}")
     await _teardown_execution_network(network_name)
     return {"status": "stopped"}
 
@@ -1031,6 +1047,20 @@ async def stop_gateway(
     return {"status": "stopped"}
 
 
+@app.get("/v1/egress/allowlist")
+async def current_egress_allowlist(
+    x_runtime_runner_token: Annotated[str | None, Header()] = None,
+) -> dict[str, list[str]]:
+    _authorize(x_runtime_runner_token)
+    container = _required_resource_name("RUNTIME_EGRESS_CONTAINER", "hermeshq-runtime-egress")
+    async with _egress_lock:
+        data = await _docker_output(
+            "exec", container, "sh", "-c", 'kill -0 "$(cat /tmp/squid.pid)" && cat /tmp/allowed_domains'
+        )
+    domains = data.splitlines()
+    return {"domains": [] if domains == ["blocked.invalid"] else domains}
+
+
 @app.post("/v1/egress/allowlist")
 async def set_egress_allowlist(
     request: EgressAllowlistRequest,
@@ -1040,9 +1070,8 @@ async def set_egress_allowlist(
     global _egress_allowlist_domains
     egress_container = _required_resource_name("RUNTIME_EGRESS_CONTAINER", "hermeshq-runtime-egress")
     _egress_allowlist_domains = list(request.domains)
-    if _egress_allowlist_domains:
-        await _apply_egress_allowlist(egress_container)
-    return {"count": len(_egress_allowlist_domains)}
+    await _apply_egress_allowlist(egress_container)
+    return {"count": len(request.domains)}
 
 
 @app.post("/v1/ssh-relay")

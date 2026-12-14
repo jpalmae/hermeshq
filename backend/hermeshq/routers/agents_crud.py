@@ -42,6 +42,7 @@ from hermeshq.schemas.agent import AgentCreate, AgentRead, AgentUpdate
 from hermeshq.services.agent_identity import derive_agent_identity, ensure_unique_agent_slug, slugify_agent_value
 from hermeshq.services.audit import extract_ip, record_audit, redact_sensitive
 from hermeshq.services.auxiliary_models import encrypt_auxiliary_models
+from hermeshq.services.policy_store import validate_assignments
 from hermeshq.services.runtime_profiles import normalize_runtime_profile_slug
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ async def create_agent(
 ) -> AgentRead:
     from hermeshq.models.node import Node
 
+    await validate_assignments(db, payload.model_dump())
     node = await db.get(Node, payload.node_id)
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
@@ -240,6 +242,16 @@ async def update_agent(
                 status_code=403,
                 detail="You don't have permission to modify some of the selected fields.",
             )
+    if {"permission_policy_id", "permission_policy_ids"} & update_data.keys():
+        if "permission_policy_ids" in update_data and update_data["permission_policy_ids"] is None:
+            update_data["permission_policy_ids"] = []
+        await validate_assignments(
+            db,
+            {
+                "permission_policy_id": update_data.get("permission_policy_id", agent.permission_policy_id),
+                "permission_policy_ids": update_data.get("permission_policy_ids", agent.permission_policy_ids),
+            },
+        )
     if "supervisor_agent_id" in update_data:
         await _validate_supervisor(db, agent_id, update_data.get("supervisor_agent_id"))
     # Capture old values BEFORE any mutation for audit trail

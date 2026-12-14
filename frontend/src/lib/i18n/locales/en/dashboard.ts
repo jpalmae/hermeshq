@@ -58,6 +58,11 @@ const ns: Record<string, string> = {
   "dashboard.completedTasks": "Completed",
   "dashboard.failedTasks": "Failed",
   "dashboard.metricsError": "Could not load metrics. Check your connection and try again.",
+  "dashboard.slowPage": "This page is taking longer than expected. Check your connection or reload the page.",
+  "dashboard.tasksError": "Could not update recent runs.",
+  "dashboard.agentsError": "Could not update the agent list.",
+  "dashboard.healthError": "Could not update fleet health.",
+  "dashboard.unavailable": "Data unavailable",
   "dashboard.platform": "Platform",
 };
 

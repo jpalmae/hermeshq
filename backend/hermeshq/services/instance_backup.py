@@ -51,6 +51,7 @@ from hermeshq.schemas.backup import (
     InstanceBackupSummary,
     InstanceBackupValidationRead,
 )
+from hermeshq.services.policy_store import policy_ids
 from hermeshq.versioning import get_app_version
 
 LEGACY_SCHEMA_VERSION = "2026.04.28.1"
@@ -566,10 +567,16 @@ class InstanceBackupService:
                         raise InstanceBackupError(
                             f"Missing reference: {name}.{fk.parent.name} → {fk.column.table.name}"
                         )
-                if model is Agent and not set(row.get("permission_policy_ids") or []).issubset(
-                    ids.get("permission_policies", set())
-                ):
-                    raise InstanceBackupError("Missing chained permission policy")
+                if model in (Agent, AgentTemplate):
+                    config = row if model is Agent else row.get("config")
+                    if not isinstance(config, dict):
+                        raise InstanceBackupError("Invalid template configuration")
+                    try:
+                        refs = policy_ids(config.get("permission_policy_id"), config.get("permission_policy_ids"))
+                    except ValueError as exc:
+                        raise InstanceBackupError("Invalid permission policy reference") from exc
+                    if not set(refs).issubset(ids.get("permission_policies", set())):
+                        raise InstanceBackupError("Missing chained permission policy")
 
     async def _load_restore_payload(self, archive_path: Path, passphrase: str) -> RestorePayload:
         extracted_root = Path(tempfile.mkdtemp(prefix="hermeshq-restore-"))

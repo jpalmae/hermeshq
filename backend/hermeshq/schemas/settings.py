@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from hermeshq.schemas.common import ORMModel
 
@@ -104,12 +104,23 @@ class GenerateOverrideResponse(BaseModel):
     restart_required: bool = True
 
 
+class EgressChange(BaseModel):
+    at: datetime
+    actor: str | None
+    added: list[str]
+    removed: list[str]
+
+
 class EgressRead(BaseModel):
     from_environment: list[str]
     extras: list[str]
     effective: list[str]
-    applied: bool = True
+    applied: bool = False
+    revision: str
+    proxy_revision: str | None = None
+    history: list[EgressChange] = Field(default_factory=list)
 
 
 class EgressExtrasUpdate(BaseModel):
     extras: list[str]
+    expected_revision: str | None = None

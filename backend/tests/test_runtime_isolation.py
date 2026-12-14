@@ -77,7 +77,7 @@ def test_execution_resources_are_addressable_for_explicit_cleanup() -> None:
 
 
 @pytest.mark.asyncio
-async def test_execution_stop_removes_its_container_and_network(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_execution_stop_removes_its_container_proxy_and_network(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str]] = []
 
     async def remove_container(name: str) -> None:
@@ -96,6 +96,7 @@ async def test_execution_stop_removes_its_container_and_network(monkeypatch: pyt
     assert result == {"status": "stopped"}
     assert calls == [
         ("container", f"hq-run-{EXECUTION_ID.hex}"),
+        ("container", f"hq-egress-{EXECUTION_ID.hex}"),
         ("network", f"hq-net-{EXECUTION_ID.hex}"),
     ]
 

@@ -99,7 +99,7 @@ class PiRuntime(RuntimeBase):
         policy = await PermissionEnforcer(self.session_factory).get_policy(agent)
         network_policy = asegurar_hosts_del_modelo(
             politica_de_red(policy),
-            [agent.base_url, getattr(agent, "fallback_base_url", None)],
+            [agent.base_url or "https://api.openai.com/v1", getattr(agent, "fallback_base_url", None)],
         )
         input_data = "\n".join(
             [
@@ -120,6 +120,7 @@ class PiRuntime(RuntimeBase):
                 "",
             ]
         )
+        result = None
         try:
             async with asyncio.timeout(self._task_timeout_seconds()):
                 async for line in self.runtime_runner_client.run(
@@ -137,7 +138,7 @@ class PiRuntime(RuntimeBase):
                     if event.get("type") == "text_delta" and stream_callback:
                         await stream_callback(str(event.get("delta") or ""))
                     elif event.get("type") == "done":
-                        return RuntimeExecutionResult(
+                        result = RuntimeExecutionResult(
                             final_response=str(event.get("response") or ""),
                             messages=list(event.get("messages") or []),
                             tool_calls=list(event.get("tool_calls") or []),
@@ -148,6 +149,8 @@ class PiRuntime(RuntimeBase):
                         )
                     elif event.get("type") == "error":
                         raise RuntimeExecutionError(f"Pi execution error: {event.get('error')}")
+                if result is not None:
+                    return result
         except TimeoutError as exc:
             raise RuntimeExecutionError("Pi agent timed out") from exc
         raise RuntimeExecutionError("Pi agent ended without producing a result")

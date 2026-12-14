@@ -206,7 +206,7 @@ class TestGuardPluginUnit:
 
         called = []
         monkeypatch.setattr(module, "_evaluate", lambda tool, tool_input: called.append(tool) or None)
-        assert module._on_pre_tool_call("", None) is None
+        assert module._on_pre_tool_call("", None)["action"] == "block"
         assert called == []
 
 

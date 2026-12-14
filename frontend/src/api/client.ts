@@ -2,9 +2,11 @@ import axios from "axios";
 import type { AxiosError } from "axios";
 
 import { resolveApiBase } from "../lib/apiBase";
+import { queryClient } from "../lib/queryClient";
 import { useSessionStore } from "../stores/sessionStore";
 
 const baseURL = resolveApiBase();
+export const SUMMARY_TIMEOUT_MS = 8_000;
 
 function readCookie(name: string): string | null {
   const prefix = `${encodeURIComponent(name)}=`;
@@ -34,6 +36,7 @@ async function _tryRefreshToken(): Promise<string | null> {
       undefined,
       {
         withCredentials: true,
+        timeout: 10_000,
         headers: { "X-CSRF-Token": readCookie("hermeshq_csrf") ?? "" },
       },
     );
@@ -92,6 +95,7 @@ apiClient.interceptors.response.use(
         }
         // Refresh also failed → log out
         useSessionStore.getState().logout();
+        queryClient.clear();
       }
     }
 

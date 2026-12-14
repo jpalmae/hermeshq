@@ -30,6 +30,7 @@ from hermeshq.routers.agents_shared import (
 )
 from hermeshq.schemas.agent import AgentCreate, AgentRead
 from hermeshq.services.agent_identity import derive_agent_identity, ensure_unique_agent_slug
+from hermeshq.services.policy_store import validate_assignments
 from hermeshq.services.runtime_profiles import normalize_runtime_profile_slug
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,7 @@ async def create_agent_from_template(
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
     merged_payload = {**template.config, **payload}
+    await validate_assignments(db, merged_payload)
     agent_payload = AgentCreate(**merged_payload)
     node = await db.get(Node, agent_payload.node_id)
     if not node:

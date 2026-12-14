@@ -144,10 +144,10 @@ async function probar(pagina, herramienta, entrada) {
     await pagina.screenshot({ path: `${SHOTS}/04-editor-politica-abierta.png`, fullPage: true });
     paso("el editor de políticas muestra el modo abierto y su lista de denegados", chipDenegado, `modo abierto con .example.com=${chipDenegado}`);
 
-    await pagina.getByRole("combobox").first().selectOption("closed");
+    await pagina.getByRole("combobox", { name: texto("Modo", "Mode") }).selectOption("closed");
     await visible(pagina, texto("Dominios permitidos", "Allowed domains"));
     await pagina.getByLabel(texto("Dominios permitidos", "Allowed domains")).fill(".prueba.com");
-    await pagina.getByRole("button", { name: texto("Añadir", "Add") }).click();
+    await pagina.getByLabel(texto("Dominios permitidos", "Allowed domains")).press("Enter");
     const anadido = await visible(pagina, ".prueba.com");
     await pagina.screenshot({ path: `${SHOTS}/05-editor-politica-cerrada.png`, fullPage: true });
     paso("el editor pasa a modo cerrado y añade un dominio permitido", anadido, `.prueba.com en permitidos=${anadido}`);

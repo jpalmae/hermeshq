@@ -19,9 +19,9 @@ def test_parse_fail_mode_valid_modes():
 
 
 def test_parse_fail_mode_invalid():
-    assert parse_fail_mode("nonsense") == ("fail-open", 0)
-    assert parse_fail_mode("fail-grace:notanumber") == ("fail-open", 0)
-    assert parse_fail_mode(None) == ("fail-open", 0)
+    assert parse_fail_mode("nonsense") == ("fail-closed", 0)
+    assert parse_fail_mode("fail-grace:notanumber") == ("fail-closed", 0)
+    assert parse_fail_mode(None) == ("fail-closed", 0)
 
 
 def test_hash_enroll_token_stable():

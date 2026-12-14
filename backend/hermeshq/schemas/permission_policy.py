@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 _DOMINIO_RE = re.compile(r"^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 
@@ -21,6 +21,8 @@ def _validate_domains(value: list) -> list:
             raise ValueError(f"{item!r} is not a domain (use example.com or .example.com for subdomains)")
         if domain not in normalized:
             normalized.append(domain)
+    if len(normalized) > 256 or sum(map(len, normalized)) > 16384:
+        raise ValueError("Domain list exceeds the runtime limit")
     return normalized
 
 
@@ -33,24 +35,36 @@ def _validate_rule_object(
         return value
     for field in list_fields:
         configured = value.get(field)
-        if configured is not None and (
+        if field in value and (
             not isinstance(configured, list) or any(not isinstance(item, str) for item in configured)
         ):
             raise ValueError(f"{field} must be a list of strings")
     for field in boolean_fields:
         configured = value.get(field)
-        if configured is not None and not isinstance(configured, bool):
+        if field in value and not isinstance(configured, bool):
             raise ValueError(f"{field} must be a boolean")
     return value
 
 
+def validate_network(value: dict) -> dict:
+    rules = _validate_rule_object(value, ("allow_domains", "deny_domains"), ("deny_all", "inherit")) or {}
+    if set(rules) - {"allow_domains", "deny_domains", "deny_all", "inherit"}:
+        raise ValueError("Unknown network rule")
+    if rules.get("inherit") and ("deny_all" in rules or rules.get("allow_domains") or rules.get("deny_domains")):
+        raise ValueError("An inherited network cannot contain overrides")
+    for field in ("allow_domains", "deny_domains"):
+        if field in rules:
+            rules[field] = _validate_domains(rules[field])
+    return rules
+
+
 class PermissionPolicyBase(BaseModel):
-    name: str = Field(..., max_length=255)
+    name: str = Field(..., min_length=1, max_length=255)
     description: str | None = None
     tool_rules: dict = Field(default_factory=lambda: {"allow": ["*"], "deny": []})
     path_rules: dict = Field(default_factory=lambda: {"allow_paths": ["/workspace/**"], "deny_paths": []})
     command_rules: dict = Field(default_factory=lambda: {"allow": [], "deny": []})
-    network_rules: dict = Field(default_factory=lambda: {"deny_all": False})
+    network_rules: dict = Field(default_factory=lambda: {"inherit": True})
     approval_rules: dict = Field(
         default_factory=lambda: {"require_approval_for": [], "auto_approve_threshold": "medium"}
     )
@@ -58,7 +72,7 @@ class PermissionPolicyBase(BaseModel):
     @field_validator("tool_rules", "command_rules")
     @classmethod
     def validate_allow_deny_rules(cls, value: dict) -> dict:
-        return _validate_rule_object(value, ("allow", "deny")) or {}
+        return _validate_rule_object(value, ("allow", "deny"), ("deny_delegation",)) or {}
 
     @field_validator("path_rules")
     @classmethod
@@ -68,11 +82,7 @@ class PermissionPolicyBase(BaseModel):
     @field_validator("network_rules")
     @classmethod
     def validate_network_rules(cls, value: dict) -> dict:
-        rules = _validate_rule_object(value, ("allow_domains", "deny_domains"), ("deny_all",)) or {}
-        for field in ("allow_domains", "deny_domains"):
-            if rules.get(field) is not None:
-                rules[field] = _validate_domains(rules[field])
-        return rules
+        return validate_network(value)
 
     @field_validator("approval_rules")
     @classmethod
@@ -81,11 +91,20 @@ class PermissionPolicyBase(BaseModel):
 
 
 class PermissionPolicyCreate(PermissionPolicyBase):
-    pass
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("network_rules")
+    @classmethod
+    def explicit_mode(cls, value: dict) -> dict:
+        if "deny_all" not in value and (value.get("deny_domains") or value.get("allow_domains")):
+            raise ValueError("Choose open or closed mode for domain rules")
+        return value or {"inherit": True}
 
 
 class PermissionPolicyUpdate(BaseModel):
-    name: str | None = None
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str | None = Field(None, min_length=1, max_length=255)
+    expected_updated_at: datetime | None = None
     description: str | None = None
     tool_rules: dict | None = None
     path_rules: dict | None = None
@@ -96,7 +115,7 @@ class PermissionPolicyUpdate(BaseModel):
     @field_validator("tool_rules", "command_rules")
     @classmethod
     def validate_allow_deny_rules(cls, value: dict | None) -> dict | None:
-        return _validate_rule_object(value, ("allow", "deny"))
+        return _validate_rule_object(value, ("allow", "deny"), ("deny_delegation",))
 
     @field_validator("path_rules")
     @classmethod
@@ -106,13 +125,14 @@ class PermissionPolicyUpdate(BaseModel):
     @field_validator("network_rules")
     @classmethod
     def validate_network_rules(cls, value: dict | None) -> dict | None:
-        rules = _validate_rule_object(value, ("allow_domains", "deny_domains"), ("deny_all",))
-        if rules is None:
-            return None
-        for field in ("allow_domains", "deny_domains"):
-            if rules.get(field) is not None:
-                rules[field] = _validate_domains(rules[field])
-        return rules
+        return validate_network(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def reject_null_rules(self):
+        for key in self.model_fields_set - {"description", "expected_updated_at"}:
+            if getattr(self, key) is None:
+                raise ValueError(f"{key} cannot be null")
+        return self
 
     @field_validator("approval_rules")
     @classmethod
@@ -140,6 +160,7 @@ class PermissionTestResult(BaseModel):
     policy_name: str | None = None
     requires_approval: bool = False
     tool_loaded: bool | None = None
+    indeterminate: bool = False
 
 
 class EffectiveNetworkRead(BaseModel):
@@ -154,3 +175,7 @@ class EffectivePermissionsRead(BaseModel):
     toolsets: list[str] = Field(default_factory=list)
     disabled_toolsets: list[str] = Field(default_factory=list)
     full_access: bool = False
+    model_hosts: list[str] = Field(default_factory=list)
+    blocked_model_hosts: list[str] = Field(default_factory=list)
+    policy_error: str | None = None
+    revision: str = ""

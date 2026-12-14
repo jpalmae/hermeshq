@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiClient } from "./client";
-import type { DashboardOverview } from "../types/api";
+import { apiClient, SUMMARY_TIMEOUT_MS } from "./client";
+import type { DashboardOverview, Task } from "../types/api";
 
 export interface DashboardChannel {
   agent_id: string;
@@ -50,10 +50,32 @@ export interface FleetHealthStatus {
 export function useFleetHealth() {
   return useQuery({
     queryKey: ["dashboard", "health"],
-    queryFn: async () => {
-      const { data } = await apiClient.get<FleetHealthStatus>("/dashboard/health");
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<FleetHealthStatus>("/dashboard/health", { signal, timeout: SUMMARY_TIMEOUT_MS });
+      if (!data?.status_breakdown || !Array.isArray(data.recent_errors)) throw new Error("Invalid fleet health");
       return data;
     },
+    staleTime: 2_000,
+    retry: false,
+    refetchInterval: 10_000,
+  });
+}
+
+const RECENT_RUNS = 8;
+
+export function useDashboardTasks() {
+  return useQuery({
+    queryKey: ["tasks", "dashboard", RECENT_RUNS],
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<Task[]>("/tasks", {
+        signal,
+        timeout: SUMMARY_TIMEOUT_MS,
+        params: { limit: RECENT_RUNS },
+      });
+      if (!Array.isArray(data)) throw new Error("Invalid recent runs");
+      return data;
+    },
+    retry: false,
     refetchInterval: 10_000,
   });
 }
@@ -84,12 +106,16 @@ export interface TaskAnalytics {
 export function useTaskAnalytics(days: number = 14) {
   return useQuery({
     queryKey: ["dashboard", "analytics", days],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<TaskAnalytics>("/dashboard/analytics", {
         params: { days },
+        signal,
+        timeout: SUMMARY_TIMEOUT_MS,
       });
+      if (!data?.totals || !data.time_series) throw new Error("Invalid dashboard metrics");
       return data;
     },
+    retry: false,
     refetchInterval: 30_000,
   });
 }

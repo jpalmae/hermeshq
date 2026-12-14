@@ -34,16 +34,7 @@ USER_EDITABLE_FIELDS = {
     "friendly_name",
     "slug",
     "description",
-    "run_mode",
-    "system_prompt",
-    "soul_md",
-    "skills",
     "team_tags",
-    "runtime_type",
-    "pi_config",
-    "permission_policy_id",
-    "permission_policy_ids",
-    "desktop_access_enabled",
 }
 
 MAX_BULK_AGENT_TARGETS = 25

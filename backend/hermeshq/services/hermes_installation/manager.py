@@ -1366,7 +1366,7 @@ class HermesInstallationManager:
 
         managed["HERMESHQ_AGENT_ID"] = agent.id
         managed["HERMESHQ_AGENT_TOKEN"] = create_agent_service_token(agent.id, agent.service_token_version or 1)
-        managed["HERMESHQ_GUARD_FAIL_MODE"] = "fail-open"
+        managed["HERMESHQ_GUARD_FAIL_MODE"] = "fail-closed"
 
         api_key = await self._resolve_api_key(agent.api_key_ref)
         if api_key:

@@ -2,8 +2,7 @@ import { Link } from "react-router-dom";
 import { useMemo } from "react";
 
 import { useAgents, useAgentAction } from "../../api/agents";
-import { useFleetHealth, useTaskAnalytics } from "../../api/dashboard";
-import { useTasks } from "../../api/tasks";
+import { useDashboardTasks, useFleetHealth, useTaskAnalytics } from "../../api/dashboard";
 import { v2toast, extractErrorMessage } from "../toast";
 import { AgentAvatar } from "../../components/AgentAvatar";
 import { AreaChart, DonutChart, HBarChart, formatDuration } from "../charts";
@@ -34,16 +33,17 @@ export function V2Dashboard() {
   const { t, locale } = useI18n();
   const admin = useSessionStore(s => s.user?.role === "admin");
   const es = locale === "es";
-  const { data: agents, isLoading: agentsLoading, isError: agentsError, refetch:reloadAgents } = useAgents();
-  const { data: health } = useFleetHealth();
-  const { data: analytics, isError, refetch } = useTaskAnalytics(14);
-  const { data: tasks, isError:tasksError, refetch:reloadTasks } = useTasks();
+  const { data: agents, isLoading: agentsLoading } = useAgents();
+  const { data: health, isLoading: healthLoading } = useFleetHealth();
+  const metrics = useTaskAnalytics(14);
+  const analytics = metrics.data;
+  const runs = useDashboardTasks();
   const startAgent = useAgentAction("start");
   const stopAgent = useAgentAction("stop");
 
   const running = (agents ?? []).filter((a) => a.status === "running").length;
   const errored = (agents ?? []).filter((a) => a.status === "error").length;
-  const recentTasks = (tasks ?? []).slice(0, 8);
+  const recentTasks = runs.data ?? [];
   const statusTotals=Object.values(analytics?.time_series ?? {}).reduce((total,day)=>({
     queued: total.queued+(day.queued ?? 0),
     running: total.running+(day.running ?? 0),
@@ -123,7 +123,12 @@ export function V2Dashboard() {
         </div>
       </div>
 
-      {isError && <p role="alert">{t("dashboard.metricsError")} <button className="v2-btn" onClick={()=>void refetch()}>{t("v2.retry")}</button></p>}
+      {(metrics.isError || metrics.isPaused) && (
+        <div className="v2-refresh-alert" role="alert">
+          {t("dashboard.metricsError")}
+          <button className="v2-btn v2-btn-secondary" onClick={() => void metrics.refetch()}>{t("v2.retry")}</button>
+        </div>
+      )}
       <div className="v2-kpi-strip">
         <div className="v2-kpi" data-tone={running > 0 ? "success" : undefined}>
           <div className="v2-kpi-label">{t("v2.running")}</div>
@@ -137,7 +142,7 @@ export function V2Dashboard() {
         </div>
         <div className="v2-kpi" data-tone={successRate === null ? undefined : successRate < 90 ? "warn" : "success"}>
           <div className="v2-kpi-label">{t("v2.successRate")}</div>
-          <div className="v2-kpi-value">{successRate !== null ? `${successRate}%` : es ? "Sin datos" : "No data"}</div>
+          <div className="v2-kpi-value">{!analytics ? "—" : successRate !== null ? `${successRate}%` : es ? "Sin datos" : "No data"}</div>
           {analytics && <div className="v2-kpi-hint">{t("v2.lastNDays", { n: analytics.period_days })} · {analytics.totals.evaluated} {es ? "evaluadas" : "evaluated"} · {analytics.totals.partial} {es ? "parciales" : "partial"} · {analytics.totals.cancelled} {es ? "canceladas" : "cancelled"}</div>}
           {analytics && <div className="v2-kpi-hint">{statusTotals.queued} {es?"en cola":"queued"} · {statusTotals.running} {es?"en curso":"running"} · {analytics.totals.failed} {es?"fallidas":"failed"}</div>}
         </div>
@@ -158,7 +163,9 @@ export function V2Dashboard() {
             <h2 className="v2-card-title">{t("v2.taskVolume")}</h2>
           </div>
           <div className="v2-card-body">
-            {trendSeries.length > 0 && trendSeries[0].points.length > 0 ? (
+            {!analytics ? (
+              <p className="v2-empty-text">{metrics.isLoading ? t("v2.loading") : t("dashboard.unavailable")}</p>
+            ) : trendSeries.length > 0 && trendSeries[0].points.length > 0 ? (
               <AreaChart series={trendSeries} height={190} stacked />
             ) : (
               <div className="v2-empty">
@@ -174,12 +181,16 @@ export function V2Dashboard() {
               <h2 className="v2-card-title">{t("v2.fleetStatus")}</h2>
             </div>
             <div className="v2-card-body">
-              <DonutChart
-                segments={agentStatusSegments}
-                size={130}
-                centerValue={(agents ?? []).length}
-                centerLabel={t("v2.agents")}
-              />
+              {health ? (
+                <DonutChart
+                  segments={agentStatusSegments}
+                  size={130}
+                  centerValue={Object.values(health.status_breakdown).reduce((sum, count) => sum + count, 0)}
+                  centerLabel={t("v2.agents")}
+                />
+              ) : (
+                <p className="v2-empty-text">{healthLoading ? t("v2.loading") : t("dashboard.unavailable")}</p>
+              )}
             </div>
           </section>
 
@@ -211,7 +222,9 @@ export function V2Dashboard() {
                 <div className="v2-skeleton" style={{ height: 48, marginBottom: 8 }} />
                 <div className="v2-skeleton" style={{ height: 48 }} />
               </div>
-            ) : agentsError && !agents ? <button onClick={()=>void reloadAgents()}>{t("v2.retry")}</button> : (agents ?? []).length === 0 ? (
+            ) : !agents ? (
+              <p className="v2-card-body v2-empty-text">{t("dashboard.unavailable")}</p>
+            ) : agents.length === 0 ? (
               <div className="v2-empty">
                 <p className="v2-empty-title">{t("v2.noAgentsYet")}</p>
                 <p className="v2-empty-text">{admin ? t("v2.createFirstAgent") : es ? "Pide al administrador que te asigne un agente." : "Ask an administrator to assign you an agent."}</p>
@@ -220,7 +233,7 @@ export function V2Dashboard() {
                 </div>}
               </div>
             ) : (
-              (agents ?? []).slice(0, 6).map((agent) => {
+              agents.slice(0, 6).map((agent) => {
                 const name = agent.friendly_name || agent.name;
                 const isRunning = agent.status === "running";
                 return (
@@ -237,7 +250,7 @@ export function V2Dashboard() {
                       {agent.status}
                     </span>
                     {isRunning ? (
-                      <button
+                      admin && <button
                         className="v2-btn v2-btn-secondary"
                         style={{ padding: "5px 10px", fontSize: 12 }}
                         disabled={stopAgent.isPending}
@@ -270,7 +283,15 @@ export function V2Dashboard() {
             </Link>
           </div>
           <div>
-            {tasksError && !tasks ? <button onClick={()=>void reloadTasks()}>{t("v2.retry")}</button> : recentTasks.length === 0 ? (
+            {(runs.isError || runs.isPaused) && (
+              <div className="v2-refresh-alert" role="alert">
+                {t("dashboard.tasksError")}
+                <button className="v2-btn v2-btn-secondary" onClick={() => void runs.refetch()}>{t("v2.retry")}</button>
+              </div>
+            )}
+            {runs.isLoading ? (
+              <p className="v2-card-body v2-empty-text">{t("v2.loading")}</p>
+            ) : !runs.data ? null : recentTasks.length === 0 ? (
               <div className="v2-empty">
                 <p className="v2-empty-title">{t("v2.noTasksYet")}</p>
                 <p className="v2-empty-text">{t("v2.noTasksDispatched")}</p>

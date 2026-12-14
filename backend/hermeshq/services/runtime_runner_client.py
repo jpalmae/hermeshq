@@ -96,12 +96,23 @@ class RuntimeRunnerClient:
         except httpx.HTTPError:
             return False
 
+    async def read_egress_allowlist(self) -> list[str]:
+        response = await self._client.get(
+            "/v1/egress/allowlist", headers={"X-Runtime-Runner-Token": self._token}, timeout=5
+        )
+        response.raise_for_status()
+        domains = response.json()["domains"]
+        if not isinstance(domains, list) or any(not isinstance(item, str) for item in domains):
+            raise RuntimeExecutionError("Invalid proxy state")
+        return domains
+
     async def push_egress_allowlist(self, domains: list[str]) -> None:
         try:
             response = await self._client.post(
                 "/v1/egress/allowlist",
                 json={"domains": domains},
                 headers={"X-Runtime-Runner-Token": self._token},
+                timeout=12,
             )
         except httpx.HTTPError as exc:
             raise RuntimeExecutionError("Isolated runtime runner is unavailable") from exc
