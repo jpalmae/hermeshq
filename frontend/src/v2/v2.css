@@ -1302,8 +1302,63 @@
   border-radius: 8px;
 }
 
-/* ── AiAgentBuilder CSS bridge ────────────────────────────── */
-/* The builder component uses V1-style CSS vars that need mapping */
+.v2-builder {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.builder-toolbar, .builder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.builder-toolbar { grid-column: 1 / -1; align-items: flex-end; }
+.builder-toolbar label { flex: 1 1 280px; }
+.v2-builder a { color: var(--v2-accent); }
+.v2-builder [role=alert] { color: var(--v2-danger); }
+.builder-toolbar + [role=alert] { grid-column: 1 / -1; }
+.builder-chat form, .builder-history, .builder-draft { padding: 20px; }
+.builder-chat form { border-top: 1px solid var(--v2-border); }
+.builder-history { min-height: 220px; max-height: max(360px, 55vh); overflow: auto; }
+.builder-examples, .builder-options {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.builder-examples { margin-top: 16px; }
+.builder-examples button, .builder-request {
+  background: var(--v2-bg-sunken);
+  text-align: left;
+  border: 1px solid var(--v2-border);
+  padding: 12px;
+  border-radius: 8px;
+}
+.builder-examples button { cursor: pointer; }
+.builder-examples span, .builder-draft p { display: block; margin-top: 6px; font-size: 13px; color: var(--v2-text-secondary); }
+.builder-examples button:hover, .builder-actions button[aria-pressed=true] { border-color: var(--v2-accent); background: var(--v2-accent-subtle); }
+.builder-request { margin: 6px 0 12px; white-space: pre-wrap; }
+.builder-actions { margin: 10px 0; }
+.builder-actions [type=submit] { margin-left: auto; }
+.builder-draft fieldset { min-width: 0; display: grid; gap: 14px; margin-top: 14px; }
+.builder-draft label { display: grid; gap: 5px; min-width: 0; font-weight: 550; }
+.v2-builder :is(input, textarea, select) { width: 100%; min-width: 0; font-weight: 400; }
+.builder-draft label.builder-connector { display: flex; align-items: baseline; gap: 8px; font-weight: 400; }
+.builder-connector input[type=checkbox] { width: auto; }
+@media (max-width: 860px) {
+  .v2-builder { grid-template-columns: minmax(0, 1fr); }
+  .builder-chat form, .builder-history, .builder-draft { padding: 14px; }
+  .builder-history { max-height: none; }
+  .builder-history:has(.builder-request) { max-height: 45vh; }
+}
+@media (max-width: 520px) {
+  .builder-examples, .builder-options { grid-template-columns: minmax(0, 1fr); }
+}
+
 .v2-root {
   --bg: var(--v2-bg);
   --bg-hover: var(--v2-bg-sunken);

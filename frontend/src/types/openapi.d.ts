@@ -48,10 +48,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Create Session
-         * @description Create a new builder session.
-         */
+        /** Create Session */
         post: operations["create_session_api_agent_builder_sessions_post"];
         delete?: never;
         options?: never;
@@ -68,10 +65,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Finalize Agent
-         * @description Create the agent from the builder draft. Requires admin permissions.
-         */
+        /** Finalize Agent */
         post: operations["finalize_agent_api_agent_builder_sessions__session_id__finalize_post"];
         delete?: never;
         options?: never;
@@ -88,10 +82,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Send Message
-         * @description Send a message to the builder and stream the response via SSE.
-         */
+        /** Send Message */
         post: operations["send_message_api_agent_builder_sessions__session_id__message_post"];
         delete?: never;
         options?: never;
@@ -4052,9 +4043,23 @@ export interface components {
              * @default []
              */
             required_connectors: components["schemas"]["RequiredConnector"][];
+            /**
+             * Started
+             * @default false
+             */
+            started: boolean;
         };
         /** AgentBuilderMessage */
         AgentBuilderMessage: {
+            draft?: components["schemas"]["AgentDraft"] | null;
+            /**
+             * Locale
+             * @default es
+             * @enum {string}
+             */
+            locale: "es" | "en";
+            /** Provider Slug */
+            provider_slug?: string | null;
             /** Text */
             text: string;
         };
@@ -4064,9 +4069,25 @@ export interface components {
             session_id: string;
             /**
              * Tool Mode
-             * @default native
+             * @default json
              */
             tool_mode: string;
+        };
+        /** AgentBuilderTurn */
+        AgentBuilderTurn: {
+            /** Assistant Text */
+            assistant_text: string;
+            draft: components["schemas"]["AgentDraft"];
+            /**
+             * Ready To Create
+             * @default false
+             */
+            ready_to_create: boolean;
+            /**
+             * Required Connectors
+             * @default []
+             */
+            required_connectors: components["schemas"]["RequiredConnector"][];
         };
         /** AgentBulkConfigUpdate */
         AgentBulkConfigUpdate: {
@@ -4289,6 +4310,31 @@ export interface components {
             observed: string[];
             /** Toolsets */
             toolsets: string[];
+        };
+        /** AgentDraft */
+        AgentDraft: {
+            /** Connectors */
+            connectors?: string[];
+            /** Description */
+            description?: string | null;
+            /** Friendly Name */
+            friendly_name?: string | null;
+            /** Permission Policy Id */
+            permission_policy_id?: string | null;
+            /**
+             * Runtime Profile
+             * @default standard
+             * @enum {string}
+             */
+            runtime_profile: "standard" | "technical" | "security";
+            /**
+             * Runtime Type
+             * @default hermes
+             * @enum {string}
+             */
+            runtime_type: "hermes" | "pi";
+            /** System Prompt */
+            system_prompt?: string | null;
         };
         /** AgentM365ScopesRead */
         AgentM365ScopesRead: {
@@ -5335,6 +5381,25 @@ export interface components {
             };
             /** Team Tag */
             team_tag: string;
+        };
+        /** BuilderOverrides */
+        BuilderOverrides: {
+            /** Connectors */
+            connectors?: string[] | null;
+            /** Description */
+            description?: string | null;
+            /** Friendly Name */
+            friendly_name?: string | null;
+            /** Node Id */
+            node_id?: string | null;
+            /** Permission Policy Id */
+            permission_policy_id?: string | null;
+            /** Runtime Profile */
+            runtime_profile?: ("standard" | "technical" | "security") | null;
+            /** Runtime Type */
+            runtime_type?: ("hermes" | "pi") | null;
+            /** System Prompt */
+            system_prompt?: string | null;
         };
         /** CapabilityRequestRead */
         CapabilityRequestRead: {
@@ -8565,9 +8630,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": {
-                    [key: string]: unknown;
-                } | null;
+                "application/json": components["schemas"]["BuilderOverrides"] | null;
             };
         };
         responses: {
@@ -8614,7 +8677,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AgentBuilderTurn"];
                 };
             };
             /** @description Validation Error */

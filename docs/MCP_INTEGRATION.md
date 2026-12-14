@@ -1,23 +1,23 @@
 # MCP Integration Guide — HermesHQ
 
-HermesHQ implements the [Model Context Protocol (MCP)](https://spec.modelcontextprotocol.io/) specification version `2024-11-05`, allowing external AI clients to interact with your agents.
+HermesHQ exposes [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) version `2024-11-05` at `/mcp` on your HTTPS origin. Use this interface to let an external client list specific agents, submit work or retrieve a run result.
 
 ## Quick Start
 
 ### 1. Create an MCP Access Token
 
-Navigate to **Settings → External Access** and create a new token with the desired scopes:
+As an administrator, navigate to **Settings → External Access** (`/v2/settings?tab=externalAccess`). Set a name, expiry, agents and the required scopes:
 - `agents:list` — List and view agents
 - `agents:invoke` — Send tasks to agents
 - `tasks:read` — Read task status and results
 
-Optionally restrict the token to specific agents.
+Select agents explicitly. An empty list grants no agent access. Copy the token when it is displayed and store it in your client’s credential store. MCP credentials are separate from public chat keys and browser sessions.
 
 ### 2. Connect Your Client
 
-#### Claude Desktop
+#### HTTP clients
 
-Add to your `claude_desktop_config.json`:
+Use the remote server option in your client. For clients that accept a URL and headers in `mcpServers`, the configuration shape is:
 
 ```json
 {
@@ -38,11 +38,14 @@ Add to your `claude_desktop_config.json`:
 2. Configure the server URL: `https://your-instance.com/mcp`
 3. Set the Bearer token in authentication settings
 
-#### Claude Code (CLI)
+#### Standard input/output clients
+
+Use the repository bridge for clients that launch a local process. Configure `python3` as the command, the absolute path to `scripts/hermeshq-mcp-stdio.py` as its argument, and provide the two environment variables through the client. The bridge appends `/mcp` to the origin.
 
 ```bash
-export MCP_TOKEN=hq_mcp_YOUR_TOKEN_HERE
-claude --mcp-server https://your-instance.com/mcp --mcp-header "Authorization: Bearer $MCP_TOKEN"
+export HERMESHQ_URL=https://your-instance.com
+export HERMESHQ_MCP_TOKEN=YOUR_TOKEN
+python3 scripts/hermeshq-mcp-stdio.py
 ```
 
 #### cURL (testing)
@@ -130,7 +133,7 @@ curl -X POST https://your-instance.com/mcp \
 
 ## Synchronous Invocation
 
-By default, `invoke_agent` returns immediately with the task ID. For synchronous responses:
+By default, `invoke_agent` waits up to 60 seconds. Set `wait_seconds` explicitly to change the wait:
 
 ```json
 {
@@ -145,6 +148,8 @@ By default, `invoke_agent` returns immediately with the task ID. For synchronous
 
 - `wait_seconds=0`: Fire-and-forget (returns task_id immediately)
 - `wait_seconds=1-120`: Wait up to N seconds for the result
+
+When a task is still running, call `get_agent_task` with its `task_id` instead of submitting a second invocation. In V2, open `/v2/tasks?task=<task_id>` with an authorized browser session to inspect the result and related activity.
 
 ## Per-Agent MCP Tools
 
@@ -167,7 +172,7 @@ agent__data-analyst__query_database
 curl https://your-instance.com/mcp/health
 ```
 
-### Usage Analytics (admin only)
+### Usage Analytics (admin JWT or active MCP credential)
 ```bash
 curl https://your-instance.com/mcp/analytics \
   -H "Authorization: Bearer ADMIN_JWT_TOKEN"

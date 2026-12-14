@@ -1,305 +1,64 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HermesHQ</title>
-    <meta
-      name="description"
-      content="HermesHQ is a Docker-first control plane for managed Hermes Agent runtimes with tasks, comms, Telegram, runtime profiles, and managed integrations."
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Doto:wght@400..700&family=Space+Grotesk:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="./styles.css" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>HermesHQ V2 · Run Hermes and Pi agents</title>
+    <meta name="description" content="Create Hermes and Pi agents, trace delegations, resolve blocked tasks and verify results. A self-hosted control plane with real examples and captioned videos.">
+    <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
-    <main class="page">
-      <header class="topbar">
-        <a class="brand" href="./">
-          <span class="brand-mark">HQ</span>
-          <span class="brand-copy">
-            <span>Hermes / Control Plane</span>
-            <strong>HermesHQ</strong>
-          </span>
-        </a>
-        <nav class="nav">
-          <a href="#screens">Screens</a>
-          <a href="#runtime">Runtime</a>
-          <a href="#install">Install</a>
-          <a href="./demo.html">Demo</a>
-          <a href="https://github.com/jpalmae/hermeshq">GitHub</a>
-        </nav>
-      </header>
-
-      <section class="hero">
-        <div class="hero-grid">
-          <div>
-            <p class="eyebrow">Docker-first / Managed Hermes runtimes</p>
-            <h1>Operate multiple Hermes agents from one dark control surface.</h1>
-            <p class="lede">
-              HermesHQ keeps Hermes as the real execution engine, then adds the layer teams
-              actually need in production: managed agents, tasks, schedules, Telegram, hierarchy-aware
-              delegation, runtime profiles, and managed integrations.
-            </p>
-            <div class="chips">
-              <span class="chip">Tasks</span>
-              <span class="chip">Runtime ledger</span>
-              <span class="chip">Comms</span>
-              <span class="chip">Telegram</span>
-              <span class="chip">Integrations</span>
-            </div>
-            <div class="actions">
-              <a class="button primary" href="./demo.html">Watch controlled demo</a>
-              <a class="button" href="#install">One-line install</a>
-              <a class="button" href="https://github.com/jpalmae/hermeshq">Open repository</a>
-            </div>
-          </div>
-
-          <div class="hero-media">
-            <a class="hero-video" href="./demo.html">
-              <img src="./media/hermeshq-demo-preview.gif" alt="HermesHQ demo preview" />
-            </a>
-            <div class="hero-stats">
-              <div class="stat">
-                <span>Control plane</span>
-                <strong>Web UI + API</strong>
-              </div>
-              <div class="stat">
-                <span>Runtime</span>
-                <strong>Real Hermes</strong>
-              </div>
-              <div class="stat">
-                <span>Install</span>
-                <strong>Docker-first</strong>
-              </div>
-            </div>
-          </div>
+    <header>
+      <a class="brand" href="./"><b>H</b> HermesHQ</a>
+      <nav aria-label="Main"><a href="#screens">Screens</a><a href="./demo.html">Videos</a><a href="#install">Install</a><a href="https://github.com/jpalmae/hermeshq">GitHub ↗</a></nav>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <small>HermesHQ / V2</small>
+          <h1>See where the work stops.</h1>
+          <p>In this workshop, one agent has drafted the agenda. Another needs a time before it can write the invitation. Open the map to find the missing decision, post it on the board and follow the result.</p>
+          <div class="links"><a class="button" href="./demo.html#board">Watch the handoff</a><a href="#install">Install HermesHQ →</a></div>
+        </div>
+        <a href="./media/v2/dependencies.webp"><img width="1440" height="1000" src="./media/v2/dependencies.webp" alt="The workshop outline is done, choosing a time is blocked and drafting the invitation is waiting."></a>
+      </section>
+      <section id="screens">
+        <small>01 / A working example</small>
+        <h2>From the first request to a verified result</h2>
+        <p>These screenshots come from a test installation using Hermes and Pi. Select an image to open it at full size. The examples keep their original Spanish names.</p>
+        <div class="gallery">
+          <figure><a href="./media/v2/builder.webp"><img loading="lazy" width="1440" height="1100" src="./media/v2/builder.webp" alt="Builder with six examples and a model selector."></a><figcaption><strong>Describe the job</strong>Use Builder to choose a model, review instructions and select connectors. Start with the standard profile. <a href="./demo.html#builder">Watch creation →</a></figcaption></figure>
+          <figure><a href="./media/v2/agent-detail.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/agent-detail.webp" alt="Conversation asking about twelve registrations for sixteen seats."></a><figcaption><strong>Check an answer</strong>Give the agent a small problem with a known answer. Here, twelve registrations fill 75% of sixteen seats, leaving four available.</figcaption></figure>
+          <figure><a href="./media/v2/hierarchy.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/hierarchy.webp" alt="Reporting lines for six sample agents."></a><figcaption><strong>Set reporting lines</strong>Drag cards to arrange your personal layout. An administrator can explicitly edit and save the supervisor. <a href="./demo.html#hierarchy">Watch the change →</a></figcaption></figure>
+          <figure><a href="./media/v2/traffic.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/traffic.webp" alt="Incoming and outgoing messages for Coordinación."></a><figcaption><strong>Trace the delegation</strong>The communication view groups up to 300 recent visible messages. Follow a return arrow and open the run from Comms. <a href="./demo.html#traffic">Watch the trace →</a></figcaption></figure>
+          <figure><a href="./media/v2/board.webp"><img loading="lazy" width="1440" height="1610" src="./media/v2/board.webp" alt="Board task with a blocking reason and comment field."></a><figcaption><strong>Resolve a dependency</strong>Read the blocking reason, comment with the decision, then unblock. The map prioritizes open work and shows up to 200 tasks. <a href="./media/v2/mobile.webp">View on mobile →</a></figcaption></figure>
+          <figure><a href="./media/v2/runs.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/runs.webp" alt="Run detail including status, timestamps and response."></a><figcaption><strong>Verify the outcome</strong>Inspect the prompt, files, tools and response. Follow Activity for events and Deliveries for notifications. Connector pickup alone does not confirm receipt.</figcaption></figure>
         </div>
       </section>
-
-      <section class="section">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Positioning</p>
-            <h2>Hermes Agent vs HermesHQ</h2>
-          </div>
-          <p>
-            HermesHQ does not replace <span class="mono">hermes-agent</span>. It orchestrates it.
-            Hermes alone is the execution engine; HermesHQ adds the multi-agent control plane around it.
-          </p>
-        </div>
-        <div class="grid-2">
-          <article class="card">
-            <p class="kicker">Hermes Agent alone</p>
-            <h3>Single runtime used directly</h3>
-            <p>
-              Local CLI/TUI usage, one local <span class="mono">HERMES_HOME</span>, direct prompt and plugin handling,
-              and operator-managed local sessions.
-            </p>
-          </article>
-          <article class="card">
-            <p class="kicker">HermesHQ</p>
-            <h3>Control plane over managed runtimes</h3>
-            <p>
-              Separate workspaces per agent, RBAC, tasks, schedules, runtime ledger, comms, Telegram,
-              runtime profiles, provider presets, secrets, and managed integrations.
-            </p>
-          </article>
+      <section id="runtime">
+        <small>02 / Operations</small>
+        <h2>Run the team on your own host</h2>
+        <div class="gallery">
+          <figure><a href="./media/v2/dashboard.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/dashboard.webp" alt="Fleet overview with agent health and run metrics."></a><figcaption><strong>Fleet overview</strong>Check active agents and recent errors. Success rate uses finished successes, partials and failures. Queued, running and cancelled work is excluded.</figcaption></figure>
+          <figure><a href="./media/v2/diagnostics.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/diagnostics.webp" alt="Diagnostics showing configuration and model test separately."></a><figcaption><strong>Diagnostics</strong>Test the current model configuration. Compare available tools with calls recorded in the last 20 finished runs and inspect actual outcomes.</figcaption></figure>
+          <figure><a href="./media/v2/schedules.webp"><img loading="lazy" width="1440" height="1000" src="./media/v2/schedules.webp" alt="Friday schedule and paused weekly report."></a><figcaption><strong>Scheduled work</strong>Preview upcoming triggers in the selected time zone. Review the exact prompt and output format before approving a proposed schedule.</figcaption></figure>
+          <figure><a href="./media/v2/permissions.webp"><img loading="lazy" width="1440" height="1240" src="./media/v2/permissions.webp" alt="A simulated network request denied by the installation list."></a><figcaption><strong>Access controls</strong>Tasks inherit the installation list by default. Simulate a domain or file operation, inspect effective permissions and apply open or closed network policies.</figcaption></figure>
         </div>
       </section>
-
-      <section class="section" id="screens">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Operational surfaces</p>
-            <h2>Built for observation, dispatch, and follow-through.</h2>
-          </div>
-          <p>
-            The product surface is intentionally dark, information-dense, and operational. These are real screenshots from the running app.
-          </p>
-        </div>
-        <div class="grid-2">
-          <figure class="shot">
-            <img src="./media/dashboard.png" alt="HermesHQ dashboard" />
-            <figcaption>Dashboard and dependency canvas for agent fleet visibility.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="./media/agent-detail.png" alt="HermesHQ agent detail" />
-            <figcaption>Agent detail with runtime settings, embedded TUI, conversation, ledger, and integrations.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="./media/comms.png" alt="HermesHQ comms" />
-            <figcaption>Comms surface with hierarchy-aware delegate routing and topology summaries.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="./media/integrations.png" alt="HermesHQ integrations" />
-            <figcaption>Managed integrations with effective capabilities and per-agent configuration.</figcaption>
-          </figure>
-        </div>
+      <section id="desktop">
+        <small>03 / Devices</small>
+        <h2>Connect a workstation</h2>
+        <p>Use a remote session for server-side work. To run a local profile on a user’s computer, assign a policy first, then follow the enrollment steps in the agent’s Devices tab. Verify that the updated client blocks tools when it loses contact with the permissions service.</p>
       </section>
-
-      <section class="section" id="runtime">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Runtime model</p>
-            <h2>Same Hermes engine, managed as a real fleet.</h2>
-          </div>
-          <p>
-            HermesHQ uses Hermes as the real runtime, then standardizes how agents are configured, run, supervised, and traced.
-          </p>
-        </div>
-        <div class="grid-3">
-          <article class="card">
-            <p class="kicker">Runtime profiles</p>
-            <h3>Standard, technical, security</h3>
-            <p>
-              Profiles define effective capabilities. In the current phase, <span class="mono">standard</span> already blocks TUI and terminal/process usage,
-              while technical and security profiles keep full operator workflows.
-            </p>
-          </article>
-          <article class="card">
-            <p class="kicker">Managed integrations</p>
-            <h3>Packages, not shell glue</h3>
-            <p>
-              Integrations are installed as packages, enabled per agent, and tested from the UI. This keeps API-based business integrations separate from core runtime concerns.
-            </p>
-          </article>
-          <article class="card">
-            <p class="kicker">Hierarchy-aware comms</p>
-            <h3>Delegate with real routing rules</h3>
-            <p>
-              Delegation is not cosmetic. Independent agents can delegate freely, escalation upward works, downward delegation within branch works, and cross-branch lateral delegation is blocked.
-            </p>
-          </article>
-        </div>
+      <section id="install" class="callout">
+        <small>04 / Quick start</small>
+        <h2>Install with Docker</h2>
+        <p>Start on a fresh host with curl, tar and Python 3. The installer can set up Docker on supported Linux hosts. On other platforms, install Docker with Compose first.</p>
+        <pre><code>curl -fsSL https://raw.githubusercontent.com/jpalmae/hermeshq/main/install.sh | bash</code></pre>
+        <p>Save the generated credentials. Use localhost on port 3420 for a local installation, or your HTTPS origin for remote access. Sign in, change the initial password and open <code>/v2/manual</code> for the English or Spanish guide.</p>
+        <div class="links"><a class="button" href="https://github.com/jpalmae/hermeshq#one-line-install">Installation guide</a><a href="https://github.com/jpalmae/hermeshq/blob/main/docs/OPERATIONS.md">Backups and upgrades →</a></div>
       </section>
-
-      <section class="section" id="desktop">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Hermes Desktop &amp; devices</p>
-            <h2>The official Desktop app, under your control plane.</h2>
-          </div>
-          <p>
-            Two native integration modes bring Hermes Desktop users into HermesHQ without forks or plugins to maintain.
-          </p>
-        </div>
-        <div class="grid-3">
-          <article class="card">
-            <p class="kicker">Remote bridge</p>
-            <h3>Desktop as a window to server agents</h3>
-            <p>
-              Desktop connects to <span class="mono">/desktop/&lt;agent&gt;/</span> with a HermesHQ session token. The agent keeps executing on the server, and every tool call passes through the permission enforcer.
-            </p>
-          </article>
-          <article class="card">
-            <p class="kicker">Enrolled runtimes</p>
-            <h3>Agents on user machines, centrally governed</h3>
-            <p>
-              Users enroll a device in one command; the agent lands as a native Hermes profile (macOS and Windows, no env vars). Config, skills, and policies sync from HQ every few minutes, and an admin can revoke a device at any moment.
-            </p>
-          </article>
-          <article class="card">
-            <p class="kicker">Policy &amp; traceability</p>
-            <h3>One rule set, every surface</h3>
-            <p>
-              Permission policies with deny-wins chaining apply to server tasks and to enrolled Desktop sessions alike. Desktop turns are recorded as tasks and activity entries — the same trail you get from Telegram or WhatsApp.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">What the demo shows</p>
-            <h2>One continuous workflow, not isolated screenshots.</h2>
-          </div>
-          <p>
-            The demo page uses a real player with controls and focuses on the surfaces that make HermesHQ feel like an operating console rather than a settings shell.
-          </p>
-        </div>
-        <div class="grid-2">
-          <article class="card">
-            <div class="flow">
-              <div class="flow-step">
-                <strong>1</strong>
-                <p>Create a new agent from the built-in runtime profile flow.</p>
-              </div>
-              <div class="flow-step">
-                <strong>2</strong>
-                <p>Open the agent detail surface and enter the real Hermes TUI.</p>
-              </div>
-              <div class="flow-step">
-                <strong>3</strong>
-                <p>Float and fullscreen the TUI to show the runtime as an operational surface, not just a text panel.</p>
-              </div>
-              <div class="flow-step">
-                <strong>4</strong>
-                <p>Review managed integrations and effective capabilities on a standard-profile agent.</p>
-              </div>
-              <div class="flow-step">
-                <strong>5</strong>
-                <p>End in Comms with hierarchy-aware delegate routing visible before dispatch.</p>
-              </div>
-            </div>
-          </article>
-          <article class="card">
-            <p class="kicker">Demo page</p>
-            <h3>Video controls, dark layout, real product narrative</h3>
-            <p>
-              GitHub README is fine for documentation, but not ideal as a product presentation layer.
-              This landing and the separate demo page carry the darker, more intentional HermesHQ feel.
-            </p>
-            <div class="actions">
-              <a class="button primary" href="./demo.html">Open demo page</a>
-              <a class="button" href="./media/hermeshq-demo.mp4">Download MP4</a>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section class="section" id="install">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Install</p>
-            <h2>Docker-first, one-line setup.</h2>
-          </div>
-          <p>
-            HermesHQ installs and runs with Docker by default. The installer downloads the current branch tarball, writes or reuses <span class="mono">.env</span>, and runs <span class="mono">docker compose up --build -d</span>.
-          </p>
-        </div>
-        <div class="grid-2">
-          <article class="card">
-            <p class="kicker">One-line install</p>
-            <h3>Fast path</h3>
-            <p class="mono">curl -fsSL https://raw.githubusercontent.com/jpalmae/hermeshq/main/install.sh | bash</p>
-            <p>
-              If the server has multiple interfaces, pass <span class="mono">HERMESHQ_HOST</span> explicitly with the public IP or DNS name.
-            </p>
-          </article>
-          <article class="card">
-            <p class="kicker">What you get</p>
-            <h3>Persistent stack</h3>
-            <p>
-              Docker-managed PostgreSQL, persistent workspaces, generated bootstrap credentials when needed, and a backend/frontend pair ready to expose through your preferred ingress.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <footer class="footer">
-        <span>HermesHQ / dark GitHub Pages landing</span>
-        <span>
-          <a href="https://github.com/jpalmae/hermeshq">Repository</a>
-          &nbsp;·&nbsp;
-          <a href="./demo.html">Demo</a>
-        </span>
-      </footer>
     </main>
+    <footer>HermesHQ V2 <a href="./demo.html">Examples</a><a href="./privacy-policy.html">Privacy</a><a href="https://github.com/jpalmae/hermeshq/blob/main/docs/MCP_INTEGRATION.md">MCP guide</a></footer>
   </body>
 </html>

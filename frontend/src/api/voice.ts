@@ -15,7 +15,7 @@ export async function getVoiceConfig(): Promise<VoiceConfig> {
 
 export async function transcribeAudio(blob: Blob): Promise<{ text: string; language: string }> {
   const formData = new FormData();
-  formData.append("file", blob, "audio.webm");
+  formData.append("file", blob, blob.type.startsWith("audio/mp4") ? "audio.mp4" : "audio.webm");
   const { data } = await apiClient.post("/voice/stt", formData, {
     headers: { "Content-Type": "multipart/form-data" },
     timeout: 120_000, // 2 min — first request loads Whisper model

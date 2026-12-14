@@ -204,6 +204,7 @@ async def create_agent_from_config(
     payload: AgentCreate,
     workspace_manager: object,
     hermes_version_manager: object,
+    commit: bool = True,
 ) -> Agent:
     """Create a fully initialised :class:`Agent` and persist it.
 
@@ -280,6 +281,7 @@ async def create_agent_from_config(
         tool_progress_mode=None,
         gateway_notifications_mode=None,
         model=runtime_defaults["model"],
+        use_provider_default=payload.use_provider_default,
         provider=runtime_defaults["provider"],
         api_key_ref=runtime_defaults["api_key_ref"],
         base_url=runtime_defaults["base_url"],
@@ -339,7 +341,8 @@ async def create_agent_from_config(
         payload.system_prompt,
         payload.soul_md,
     )
-    await db.commit()
-    await db.refresh(agent)
+    if commit:
+        await db.commit()
+        await db.refresh(agent)
 
     return agent
