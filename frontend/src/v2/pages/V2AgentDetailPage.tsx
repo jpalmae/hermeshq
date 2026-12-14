@@ -265,7 +265,7 @@ export function V2AgentDetailPage() {
               {t("v2.restore")}
             </button>
           ) : isRunning ? (
-            <button className="v2-btn v2-btn-secondary" onClick={() => void handleStop()} disabled={stopAgent.isPending}>
+            isAdmin && <button className="v2-btn v2-btn-secondary" onClick={() => void handleStop()} disabled={stopAgent.isPending}>
               {t("v2.stop")}
             </button>
           ) : (

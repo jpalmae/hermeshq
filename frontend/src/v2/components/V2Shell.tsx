@@ -38,12 +38,14 @@ export function V2Shell() {
 
   const admin = currentUser?.role === "admin";
   const theme = useV2Theme(resolveEffectiveThemeMode(branding?.theme_mode,currentUser?.theme_preference));
-  const unavailable = metrics.isError || fleet.isError || metrics.isPaused || fleet.isPaused;
+  const healthUnavailable = metrics.isError || metrics.isPaused;
+  const agentsUnavailable = fleet.isError || fleet.isPaused;
+  const unavailable = healthUnavailable || agentsUnavailable;
 
   const errorAgents = (agents ?? []).filter((a) => a.status === "error").length;
   const recentErrors = health?.recent_errors?.length ?? 0;
   const healthTone = unavailable || errorAgents > 0 || recentErrors > 0 ? "error" : !health || !agents?.length ? "neutral" : "success";
-  const healthText = unavailable ? (es ? "Datos sin actualizar" : "Data unavailable")
+  const healthText = unavailable ? t("dashboard.unavailable")
     : !health || !agents ? t("v2.loading")
     : !agents.length ? (es ? "Sin agentes" : "No agents")
     : errorAgents ? `${errorAgents} ${es ? "con error" : "in error"}`
@@ -110,7 +112,18 @@ export function V2Shell() {
       </header>
 
       <main className="v2-page">
-        {unavailable && <div role="alert">{healthText} · {health?.last_updated && new Date(health.last_updated).toLocaleString()} <button className="v2-btn" onClick={() => {void metrics.refetch(); void fleet.refetch();}}>{t("v2.retry")}</button></div>}
+        {unavailable && (
+          <div className="v2-refresh-alert" role="alert">
+            <span>
+              {healthUnavailable && t("dashboard.healthError")} {agentsUnavailable && t("dashboard.agentsError")}
+              {healthUnavailable && health?.last_updated && ` ${t("dashboard.lastUpdated")}: ${new Date(health.last_updated).toLocaleString()}`}
+            </span>
+            <button className="v2-btn v2-btn-secondary" onClick={() => {
+              if (healthUnavailable) void metrics.refetch();
+              if (agentsUnavailable) void fleet.refetch();
+            }}>{t("v2.retry")}</button>
+          </div>
+        )}
         <Outlet context={{ theme }} />
       </main>
 

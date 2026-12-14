@@ -1,18 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
 
-import { apiClient } from "./client";
+import { apiClient, SUMMARY_TIMEOUT_MS } from "./client";
 import type { Agent, BulkAgentOperationResult } from "../types/api";
 
 export function useAgents(includeArchived = false) {
   return useQuery({
     queryKey: ["agents", { includeArchived }],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<Agent[]>("/agents", {
         params: includeArchived ? { include_archived: true } : undefined,
+        signal,
+        timeout: SUMMARY_TIMEOUT_MS,
       });
+      if (!Array.isArray(data)) throw new Error("Invalid agent list");
       return data;
     },
+    retry: false,
+    staleTime: 2_000,
+    refetchInterval: query => query.state.status === "error" ? 15_000 : false,
   });
 }
 

@@ -519,6 +519,19 @@
 
 .v2-kpi[data-tone="error"] .v2-kpi-value { color: var(--v2-danger); }
 .v2-kpi[data-tone="warn"] .v2-kpi-value { color: var(--v2-warning); }
+
+.v2-refresh-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  color: var(--v2-text);
+  background: var(--v2-warning-subtle);
+}
 .v2-kpi[data-tone="success"] .v2-kpi-value { color: var(--v2-success); }
 
 /* ── Status pill ──────────────────────────────────────────── */
