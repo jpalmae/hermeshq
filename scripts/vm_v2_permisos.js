@@ -104,6 +104,18 @@ async function run() {
     }
     assert.equal(await user.locator('main a[href*="permissionPolicies"]').count(), 0);
     console.log("PASS simulación en V2 de red cerrada, subdominio permitido y exclusiones");
+    const requests = [];
+    page.on("request", r => requests.push(new URL(r.url()).pathname));
+    await page.goto(`${base}/v2/settings?tab=egress`);
+    await page.getByRole("alert").filter({ hasText: /No se ha confirmado|could not be confirmed/ }).waitFor();
+    assert.ok(!requests.includes("/api/settings/public-chat-keys"));
+    const [sync] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith("/settings/egress/sync")),
+      button(/^(Reintentar|Retry)$/).click(),
+    ]);
+    assert.equal(sync.status(), 200);
+    assert.equal((await sync.json()).applied, false);
+    console.log("PASS sin proxy: reintento sin falso positivo y carga de la sección solicitada");
   } finally {
     await browser.close();
   }

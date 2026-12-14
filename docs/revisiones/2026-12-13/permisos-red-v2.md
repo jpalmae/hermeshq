@@ -63,6 +63,9 @@ Pasaron 63 pruebas del frontend, ESLint, TypeScript y la compilación para el ca
 - Linux con PostgreSQL desechable: 4.558 pruebas superadas, 288 omitidas y 466 subpruebas superadas. La prueba de restauración se amplió después para incluir una política adicional inexistente; los tres casos de recuperación pasaron de nuevo en PostgreSQL.
 - Frontend: 66 pruebas superadas, TypeScript y ESLint. Backend: Ruff, formato y mypy en los 79 archivos que revisa CI.
 - Chrome, dos instalaciones independientes con datos nuevos: `scripts/vm_v2_inicio.js` comprobó acceso, asignación, canales, recuperación y 12 vistas en tres tamaños. `scripts/vm_v2_permisos.js` comprobó la visibilidad y los rechazos de un operador asignado, el bloqueo del borrado, los tres modos de red, las dependencias, el cuerpo exacto de un cambio de nombre, la reversión y tres destinos simulados.
+- Motores reales en VM: las consultas desde las tareas de Hermes (dos redes cerradas y una exclusión) devolvieron 200/403/403 y las de Pi (red abierta con una exclusión) 200/403/200 para `example.org`, `example.net` y `example.com`. Los seis resultados coincidieron con el simulador. Ambos motores bloquearon una lectura que exigía aprobación incluso con `approval_mode=off`. No quedaron proxies, redes ni tareas residuales.
+- La lista compartida denegó, permitió y volvió a denegar el destino de prueba (403/200/403). El reintento corrigió un desfase inducido. Sobre un servicio local de ensayo ambos guardianes bloquearon HTTP 503, decisiones inválidas y aprobaciones pendientes y volvieron a permitir la acción al recibir una decisión válida.
+- En una secuencia rápida de dos sesiones, Ajustes agotaba el límite de peticiones al cargar cinco secciones adicionales. Ahora cada pestaña pide sus propios datos. En producción, antes del cambio, una carga autenticada del resumen terminó en 1,58 s con ocho tareas visibles; la petición de tareas transfirió 298.867 bytes.
 
 ## Referencias de implementación
 

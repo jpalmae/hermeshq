@@ -114,13 +114,17 @@ export function V2SettingsPage() {
   const queryClient = useQueryClient();
   const currentUser = useSessionStore((state) => state.user);
   const isAdmin = currentUser?.role === "admin";
+  const [params, setParams] = useSearchParams();
+  const valid = TAB_GROUPS.flatMap(group => group.tabs.map(tab => tab.id));
+  const stored = localStorage.getItem(TAB_STORAGE_KEY) as SettingsTab | null;
+  const activeTab = pestañaPedida(params.toString(), valid) ?? (stored && valid.includes(stored) ? stored : "general");
 
   const { data: agents } = useAgents();
-  const { data: settings } = useSettings(isAdmin);
-  const { data: hermesVersions } = useHermesVersions(isAdmin);
-  const { data: integrationDrafts } = useIntegrationDrafts(isAdmin);
-  const { data: mcpAccessTokens } = useMcpAccessTokens(isAdmin);
-  const { data: publicChatKeys } = usePublicChatKeys(isAdmin);
+  const { data: settings } = useSettings(isAdmin && activeTab === "general");
+  const { data: hermesVersions } = useHermesVersions(isAdmin && activeTab === "hermesVersions");
+  const { data: integrationDrafts } = useIntegrationDrafts(isAdmin && activeTab === "factory");
+  const { data: mcpAccessTokens } = useMcpAccessTokens(isAdmin && activeTab === "externalAccess");
+  const { data: publicChatKeys } = usePublicChatKeys(isAdmin && activeTab === "publicChatKeys");
 
   const updateSettings = useUpdateSettings();
   const uploadLogo = useUploadBrandAsset("logo");
@@ -146,11 +150,6 @@ export function V2SettingsPage() {
   const updatePublicChatKey = useUpdatePublicChatKey();
   const deletePublicChatKey = useDeletePublicChatKey();
   const permanentlyDeletePublicChatKey = usePermanentlyDeletePublicChatKey();
-
-  const [params,setParams] = useSearchParams();
-  const valid = TAB_GROUPS.flatMap(group => group.tabs.map(tab=>tab.id));
-  const stored = localStorage.getItem(TAB_STORAGE_KEY) as SettingsTab | null;
-  const activeTab = pestañaPedida(params.toString(),valid) ?? (stored && valid.includes(stored) ? stored : "general");
 
   useEffect(() => {
     localStorage.setItem(TAB_STORAGE_KEY, activeTab);
