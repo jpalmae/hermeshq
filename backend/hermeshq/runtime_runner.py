@@ -1023,6 +1023,7 @@ async def stop_execution(
     _authorize(x_runtime_runner_token)
     container_name, network_name = _execution_resource_names(execution_id)
     await _remove_container(container_name)
+    await _remove_container(f"hq-egress-{execution_id.hex}")
     await _teardown_execution_network(network_name)
     return {"status": "stopped"}
 

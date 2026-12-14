@@ -376,7 +376,7 @@ const v2: Record<string, string> = {
   "v2.policyCreateFailed": "Error al crear política",
   "v2.policyUpdated": "Política actualizada",
   "v2.policyUpdateFailed": "Error al actualizar política",
-  "v2.deletePolicyConfirm": "¿Eliminar esta política? Los agentes que la usen perderán sus reglas.",
+  "v2.deletePolicyConfirm": "¿Eliminar esta política? Solo se puede borrar si ningún agente o plantilla la utiliza.",
   "v2.system": "Sistema",
   "v2.toolsAllowed": "Tools",
   "v2.commandsDenied": "Cmds bloqueados",

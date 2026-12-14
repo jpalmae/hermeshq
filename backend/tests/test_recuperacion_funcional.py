@@ -171,15 +171,19 @@ class TestRecuperacion:
             assert (await db.get(Agent, "uno")).permission_policy_id == "p"
             assert await db.get(BoardChannel, "c")
         broken = tmp_path / "broken.zip"
-        with zipfile.ZipFile(path) as source, zipfile.ZipFile(broken, "w") as target:
-            for member in source.namelist():
-                data = source.read(member)
-                if member == "database/agents.json":
-                    data = json.dumps([{**json.loads(data)[0], "permission_policy_id": "missing"}]).encode()
-                target.writestr(member, data)
-        assert not (await svc.validate_backup_archive(broken, pw)).valid
-        with pytest.raises(InstanceBackupError, match="permission_policy_id"):
-            await svc.restore_backup_archive(broken, pw, "replace", None)
+        for change, message in [
+            ({"permission_policy_id": "missing"}, "permission_policy_id"),
+            ({"permission_policy_ids": ["q", "missing"]}, "Missing chained permission policy"),
+        ]:
+            with zipfile.ZipFile(path) as source, zipfile.ZipFile(broken, "w") as target:
+                for member in source.namelist():
+                    data = source.read(member)
+                    if member == "database/agents.json":
+                        data = json.dumps([{**json.loads(data)[0], **change}]).encode()
+                    target.writestr(member, data)
+            assert not (await svc.validate_backup_archive(broken, pw)).valid
+            with pytest.raises(InstanceBackupError, match=message):
+                await svc.restore_backup_archive(broken, pw, "replace", None)
         async with maker() as db:
             assert await db.get(BoardTask, "a")
 
