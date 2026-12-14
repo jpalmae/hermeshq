@@ -7,23 +7,22 @@ import { useI18n } from "../../lib/i18n";
 export function V2BuilderPage() {
   const navigate = useNavigate();
   const {locale, t} = useI18n();
-  const admin = useSessionStore(s => s.user?.role === "admin");
-  if (!admin) return <p>{t("v2.adminAccessRequired")}</p>;
+  const user = useSessionStore(s => s.user);
+  if (user?.role !== "admin") return <p>{t("v2.adminAccessRequired")}</p>;
 
   return (
-    <div style={{ maxWidth: 900, margin: "0 auto" }}>
+    <div style={{ maxWidth: 1240, margin: "0 auto" }}>
       <div className="v2-page-header">
         <div>
-          <h1 className="v2-page-title">{locale === "es" ? "Constructor de agentes" : "AI Agent Builder"}</h1>
+          <h1 className="v2-page-title">✨ {t("agentBuilder.title")}</h1>
           <p className="v2-page-subtitle">{locale === "es" ? "Describe el agente que necesitas y revisa el diseño antes de crearlo." : "Describe your agent and review its design before creation."}</p>
         </div>
       </div>
-      <section className="v2-card" style={{ overflow: "hidden" }}>
-        <AiAgentBuilder
-          onClose={() => navigate("/v2/agents")}
-          onCreated={(agentId) => navigate(`/v2/agents/${agentId}`)}
-        />
-      </section>
+      <AiAgentBuilder
+        key={user.id}
+        userId={user.id}
+        onCreated={(agentId) => navigate(`/v2/agents/${agentId}`)}
+      />
     </div>
   );
 }
