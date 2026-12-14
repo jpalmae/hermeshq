@@ -25,9 +25,10 @@ import { V2AgentPermissionsTab } from "./V2AgentPermissionsTab";
 import { V2AgentDevicesTab } from "./V2AgentDevicesTab";
 import { AgentDiagnostics } from "../components/AgentDiagnostics";
 import { DeliveryHistory } from "../components/DeliveryHistory";
+import { MapPreview } from "../components/MapPreview";
 import { useI18n } from "../../lib/i18n";
 
-type DetailTab = "conversation" | "diagnostics" | "deliveries" | "config" | "channels" | "integrations" | "terminal" | "skills" | "workspace" | "ledger" | "activity" | "permissions" | "devices";
+type DetailTab = "conversation" | "diagnostics" | "relations" | "deliveries" | "config" | "channels" | "integrations" | "terminal" | "skills" | "workspace" | "ledger" | "activity" | "permissions" | "devices";
 
 function statusTone(status: string): "success" | "error" | "warn" | "neutral" {
   if (status === "running") return "success";
@@ -221,6 +222,7 @@ export function V2AgentDetailPage() {
   const TABS: Array<{ id: DetailTab; label: string }> = [
     { id: "conversation", label: t("v2.conversation") },
     { id: "diagnostics", label: es ? "Diagnóstico" : "Diagnostics" },
+    ...(!agent.is_archived ? [{ id: "relations" as const, label: es ? "Relaciones" : "Relationships" }] : []),
     { id: "deliveries", label: es ? "Entregas" : "Deliveries" },
     { id: "config", label: t("v2.config") },
     { id: "channels", label: t("v2.channels") },
@@ -315,6 +317,7 @@ export function V2AgentDetailPage() {
       </div>
 
       {tab === "diagnostics" && <AgentDiagnostics agentId={agent.id} admin={isAdmin} probe={probe} testing={startAgent.isPending || createTask.isPending} />}
+      {tab === "relations" && <MapPreview agentId={agent.id} />}
       {tab === "deliveries" && <DeliveryHistory key={agent.id} agentId={agent.id} />}
       {tab === "conversation" ? (
         <>

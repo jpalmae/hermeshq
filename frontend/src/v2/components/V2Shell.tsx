@@ -55,6 +55,7 @@ export function V2Shell() {
   const navItems = [
     { to: "/v2", label: t("nav.overview"), end: true },
     { to: "/v2/agents", label: t("nav.agents") },
+    { to: "/v2/map", label: es ? "Mapa" : "Map" },
     ...(admin ? [{ to: "/v2/builder", label: es ? "Constructor" : "Builder" }] : []),
     { to: "/v2/tasks", label: es ? "Ejecuciones" : "Runs" },
     { to: "/v2/board", label: t("nav.board") },

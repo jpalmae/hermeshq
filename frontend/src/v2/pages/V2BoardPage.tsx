@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
+import { MapPreview } from "../components/MapPreview";
 
 import { useAgents } from "../../api/agents";
 import { useUsers } from "../../api/users";
@@ -61,9 +63,12 @@ export function V2BoardPage() {
   const taskAction = useBoardTaskAction();
   const createPost = useCreateBoardPost();
 
-  const [channelId, setChannelId] = useState<string>("");
+  const [params, setParams] = useSearchParams();
+  const channel = channels?.find(c => c.id === params.get("channel")) ?? channels?.[0];
+  const channelId = channel?.id ?? "";
   const [estado, setEstado] = useState<string>("");
-  const [taskId, setTaskId] = useState<string | null>(null);
+  const requestedTask = params.get("task");
+  const taskId = channelId === params.get("channel") && requestedTask && /^[\w-]+$/.test(requestedTask) ? requestedTask : null;
   const queryClient = useQueryClient();
   const [newChannelName, setNewChannelName] = useState("");
   const [newChannelDescription, setNewChannelDescription] = useState("");
@@ -92,20 +97,23 @@ export function V2BoardPage() {
     return ()=>window.clearTimeout(refresh);
   }, [boardEvent, queryClient, channelId, taskId]);
 
-  const { data: tasksPage } = useBoardTasks(channelId || null, estado || undefined, limite);
-  const { data: detail } = useBoardTaskDetail(taskId);
+  const { data: tasksPage } = useBoardTasks(channel?.id ?? null, estado || undefined, limite);
+  const { data: selectedTask } = useBoardTaskDetail(channel ? taskId : null);
+  const detail = selectedTask?.channel_id === channelId ? selectedTask : undefined;
 
   const agentMap = useMemo(() => new Map((agents ?? []).map((a) => [a.id, a])), [agents]);
   const userMap = useMemo(() => new Map((users ?? []).map((u) => [u.id, u])), [users]);
 
-  useEffect(() => {
-    if (channels && !channels.some((c) => c.id === channelId)) {
-      setChannelId(channels[0]?.id ?? "");
-      setTaskId(null);
-    }
-  }, [channels, channelId]);
+  function selectChannel(id: string) {
+    setParams(id ? { channel: id } : {}, { replace: true });
+    setEstado("");
+    setLimite(PAGE_SIZE);
+  }
 
-  const channel = channels?.find((c) => c.id === channelId) ?? null;
+  useEffect(() => {
+    setComment("");
+  }, [taskId]);
+
   const canManageTask = admin || (!!me && detail?.created_by_user_id === me.id);
   const tasks = useMemo(() => tasksPage?.items ?? [], [tasksPage]);
   const tasksByStatus = useMemo(() => {
@@ -148,9 +156,7 @@ export function V2BoardPage() {
           ...(newChannelUsers.length ? { user_ids: newChannelUsers } : {}),
         });
         if (created.id) {
-          setChannelId(created.id);
-          setTaskId(null);
-          setEstado("");
+          selectChannel(created.id);
         }
         v2toast.success(t("v2.boardChannelCreated"));
       }
@@ -218,7 +224,7 @@ export function V2BoardPage() {
     if (!window.confirm(t("v2.boardDeleteChannelConfirm", { name: channel.name }))) return;
     try {
       await deleteChannel.mutateAsync(channel.id);
-      setChannelId("");
+      selectChannel("");
       v2toast.success(t("v2.boardChannelDeleted"));
     } catch (error) {
       v2toast.error(extractErrorMessage(error, t("v2.boardChannelDeleteFailed")));
@@ -288,8 +294,7 @@ export function V2BoardPage() {
                   className={c.id === channelId ? "v2-btn v2-btn-primary" : "v2-btn v2-btn-secondary"}
                   style={{ padding: "6px 12px", fontSize: 12.5 }}
                   onClick={() => {
-                    setChannelId(c.id);
-                    setTaskId(null);
+                    selectChannel(c.id);
                     setShowNewChannel(false);
                     setEditingMembers(false);
                   }}
@@ -413,6 +418,7 @@ export function V2BoardPage() {
             </form>
           )}
 
+          {channel && <MapPreview channelId={channel.id} />}
           {channel && <div className="v2-grid-2" style={{ alignItems: "start" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               <form className="v2-card" onSubmit={onCreateTask}>
@@ -503,8 +509,8 @@ export function V2BoardPage() {
                             <button
                               key={task.id}
                               className="v2-btn v2-btn-secondary"
-                              style={{ justifyContent: "flex-start", textAlign: "left", padding: "10px 14px" }}
-                              onClick={() => setTaskId(task.id === taskId ? null : task.id)}
+                              style={{ justifyContent: "space-between", textAlign: "left", padding: "10px 14px", whiteSpace: "normal", overflowWrap: "anywhere", flexWrap: "wrap" }}
+                              onClick={() => setParams({ channel: channelId, ...(task.id !== taskId && { task: task.id }) }, { replace: true })}
                             >
                               <span>
                                 <span className="v2-mono" style={{ fontSize: 11, opacity: 0.7 }}>
