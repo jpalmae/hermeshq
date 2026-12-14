@@ -1,86 +1,83 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HermesHQ Demo</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Doto:wght@400..700&family=Space+Grotesk:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap"
-      rel="stylesheet"
-    />
-    <link rel="stylesheet" href="./styles.css" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>HermesHQ V2 · Four video examples</title>
+    <meta name="description" content="Watch an agent being created, organize a hierarchy, trace a delegation and unblock work. English and Spanish captions.">
+    <link rel="stylesheet" href="./styles.css">
   </head>
   <body>
-    <main class="page">
-      <header class="topbar">
-        <a class="brand" href="./">
-          <span class="brand-mark">HQ</span>
-          <span class="brand-copy">
-            <span>Hermes / Control Plane</span>
-            <strong>HermesHQ Demo</strong>
-          </span>
-        </a>
-        <nav class="nav">
-          <a href="./">Landing</a>
-          <a href="https://github.com/jpalmae/hermeshq">GitHub</a>
-          <a href="./media/hermeshq-demo.mp4">Download MP4</a>
-        </nav>
-      </header>
-
-      <section class="hero">
-        <div class="section-head" style="margin-bottom: 1.5rem;">
-          <div>
-            <p class="eyebrow">Interactive demo</p>
-            <h2 style="margin-top: 0.5rem;">A smoother walkthrough with real player controls.</h2>
-          </div>
-          <p>
-            This clip shows agent creation, opening the real Hermes TUI on a technical profile,
-            checking managed integrations on a standard agent, and finishing on hierarchy-aware comms.
-          </p>
-        </div>
-
-        <div class="hero-video">
-          <video controls preload="metadata" poster="./media/dashboard.png">
-            <source src="./media/hermeshq-demo.mp4" type="video/mp4" />
-          </video>
-        </div>
-
-        <div class="hero-stats" style="margin-top: 1.2rem;">
-          <div class="stat">
-            <span>Duration</span>
-            <strong>32s</strong>
-          </div>
-          <div class="stat">
-            <span>Includes</span>
-            <strong>TUI entry</strong>
-          </div>
-          <div class="stat">
-            <span>Flow</span>
-            <strong>Create → TUI → Integrations → Comms</strong>
-          </div>
-        </div>
-
-        <div class="flow" style="margin-top: 1.5rem;">
-          <div class="flow-step">
-            <strong>1</strong>
-            <p>Create a technical-profile agent from the `Agents` page.</p>
-          </div>
-          <div class="flow-step">
-            <strong>2</strong>
-            <p>Enter the agent detail view and open the real Hermes TUI using <span class="mono">Float</span> and <span class="mono">Fullscreen</span>.</p>
-          </div>
-          <div class="flow-step">
-            <strong>3</strong>
-            <p>Switch to a standard-profile agent to show managed integrations and effective capabilities.</p>
-          </div>
-          <div class="flow-step">
-            <strong>4</strong>
-            <p>Move into Comms and show delegate routing before dispatch.</p>
-          </div>
-        </div>
+    <header>
+      <a class="brand" href="./"><b>H</b> HermesHQ</a>
+      <nav aria-label="Main"><a href="./#screens">Screens</a><a href="./#install">Install</a><a href="https://github.com/jpalmae/hermeshq">GitHub ↗</a></nav>
+    </header>
+    <main>
+      <section>
+        <small>HermesHQ / V2</small>
+        <h1>Four short walkthroughs</h1>
+        <p>These silent recordings use a real test installation with sample data. Processing waits are shortened. Use the player’s CC menu for English or Spanish captions.</p>
+        <p lang="es">Grabaciones de V2 con datos de ejemplo y esperas abreviadas. Elige subtítulos en español en el menú CC del reproductor.</p>
+        <nav aria-label="Examples"><a href="#builder">01 Builder</a><a href="#hierarchy">02 Hierarchy</a><a href="#traffic">03 Delegation</a><a href="#board">04 Board</a></nav>
       </section>
+      <section class="lesson" id="builder">
+        <div>
+          <small>01 / 41 s</small>
+          <h2>Create an agent</h2>
+          <ol><li>Select a configured provider and ask for an assistant to summarize workshop feedback.</li><li>Review the instructions, name it Alba and check the engine, profile and network.</li><li>Create the agent, send a sample comment and compare the reply with the request.</li></ol>
+          <a href="./media/v2/builder.mp4" download>Download MP4</a>
+        </div>
+        <video controls playsinline preload="none" poster="./media/v2/builder.webp" width="1440" height="1120" aria-label="Create an agent and verify its first run">
+          <source src="./media/v2/builder.mp4" type="video/mp4">
+          <track kind="captions" src="./media/v2/builder.en.vtt" srclang="en" label="English" default>
+          <track kind="captions" src="./media/v2/builder.es.vtt" srclang="es" label="Español">
+        </video>
+      </section>
+      <section class="lesson" id="hierarchy">
+        <div>
+          <small>02 / 28 s</small>
+          <h2>Assign a supervisor</h2>
+          <ol><li>Drag Soporte to adjust the personal layout.</li><li>As an administrator, enable hierarchy editing and choose Coordinación.</li><li>Review the effect on delegation and active messaging channels. Save and check the arrow.</li></ol>
+          <a href="./media/v2/hierarchy.mp4" download>Download MP4</a>
+        </div>
+        <video controls playsinline preload="none" poster="./media/v2/hierarchy.webp" width="1440" height="1120" aria-label="Change the supervisor of Soporte">
+          <source src="./media/v2/hierarchy.mp4" type="video/mp4">
+          <track kind="captions" src="./media/v2/hierarchy.en.vtt" srclang="en" label="English" default>
+          <track kind="captions" src="./media/v2/hierarchy.es.vtt" srclang="es" label="Español">
+        </video>
+      </section>
+      <section class="lesson" id="traffic">
+        <div>
+          <small>03 / 30 s</small>
+          <h2>Trace a delegation</h2>
+          <ol><li>Open Communication and select Coordinación.</li><li>Follow the outbound delegation to Análisis and find the return result.</li><li>In Comms, open the linked run. Check that 12 registrations out of 16 seats give 75% occupancy.</li></ol>
+          <a href="./media/v2/traffic.mp4" download>Download MP4</a>
+        </div>
+        <video controls playsinline preload="none" poster="./media/v2/traffic.webp" width="1440" height="1120" aria-label="Trace messages and verify a delegated result">
+          <source src="./media/v2/traffic.mp4" type="video/mp4">
+          <track kind="captions" src="./media/v2/traffic.en.vtt" srclang="en" label="English" default>
+          <track kind="captions" src="./media/v2/traffic.es.vtt" srclang="es" label="Español">
+        </video>
+      </section>
+      <section class="lesson" id="board">
+        <div>
+          <small>04 / 43 s</small>
+          <h2>Unblock a handoff</h2>
+          <ol><li>Find the blocked time decision in Dependencies. Open it on the board.</li><li>Post the morning time as a comment, then select Unblock.</li><li>Follow the dependent task to completion and read the invitation.</li></ol>
+          <a href="./media/v2/board.mp4" download>Download MP4</a>
+        </div>
+        <video controls playsinline preload="none" poster="./media/v2/dependencies.webp" width="1440" height="1120" aria-label="Resolve a block on the board and check the invitation">
+          <source src="./media/v2/board.mp4" type="video/mp4">
+          <track kind="captions" src="./media/v2/board.en.vtt" srclang="en" label="English" default>
+          <track kind="captions" src="./media/v2/board.es.vtt" srclang="es" label="Español">
+        </video>
+      </section>
+      <details>
+        <summary>Archive · V1 interface (historical recording)</summary>
+        <p>The original demonstration uses earlier navigation and a technical profile. For current instructions, use the V2 examples above.</p>
+        <video controls playsinline preload="none" poster="./media/dashboard.png" aria-label="Archived V1 walkthrough"><source src="./media/hermeshq-demo.mp4" type="video/mp4"></video>
+      </details>
     </main>
+    <footer>HermesHQ V2 <a href="./">Overview</a><a href="./privacy-policy.html">Privacy</a></footer>
   </body>
 </html>

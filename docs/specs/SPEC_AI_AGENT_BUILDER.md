@@ -1,5 +1,7 @@
 # Spec: Creación de agentes con IA, voz (STT/TTS) y descubrimiento de conectores
 
+> **Diseño histórico.** Para el comportamiento vigente, consulta [Constructor V2](../BUILDER.md) y `/v2/manual#builder`. V2 usa sesiones administrativas por usuario, respuestas JSON validadas o SSE y un borrador por pestaña. El selector de proveedor fija el modelo del agente. El dictado se revisa antes de enviarlo.
+
 > **Versión:** 1.1 — revisión técnica incorporada
 > **Estado:** Diseño aprobado, pendiente de implementación
 > **Autor:** jpalmae
