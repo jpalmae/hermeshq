@@ -71,4 +71,11 @@ describe("Mapa V2", () => {
     expect(graph.links).toEqual([{ source: "one-2", target: "one-3", waiting: true }]);
     expect(graph.items[0].task?.depends_on).toEqual([1]);
   });
+
+  it("distingue tareas listas de las que todavía esperan un requisito", () => {
+    const byState = (status: string) => buildGraph(data, "dependencies", { ...emptyFilters, status }).items.map(i => i.id);
+    expect(byState("ready")).toEqual(["two-1"]);
+    expect(byState("waiting")).toEqual(["one-3", "two-2"]);
+    expect(byState("blocked")).toEqual(["one-2"]);
+  });
 });

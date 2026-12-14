@@ -19,6 +19,8 @@ export type Graph = { items: Item[]; links: Relation[] };
 export type Filters = { team: string; engine: string; status: string; channel: string; search: string };
 export const emptyFilters: Filters = { team: "", engine: "", status: "", channel: "", search: "" };
 export const nameOf = (agent: MapAgent) => agent.friendly_name || agent.name;
+export const taskState = (task: MapTask) =>
+  task.status === "ready" && task.waiting_for.length ? "waiting" : task.status;
 export const total = (traffic: MapTraffic) =>
   traffic.delegate + traffic.delegate_result + traffic.direct + traffic.broadcast + traffic.other;
 
@@ -72,7 +74,7 @@ export function buildGraph(data: AgentMapData, view: MapView, filters: Filters, 
   }
   const matches = items.filter(({ title, agent, task }) =>
     (!team || agent?.team_tags.includes(team)) && (!engine || agent?.runtime_type === engine) &&
-    (!status || (task?.status ?? agent?.status) === status) &&
+    (!status || (task ? taskState(task) : agent?.status) === status) &&
     (!search || [title, agent?.name, agent?.friendly_name].some(s => s?.toLowerCase().includes(search)))
   );
   const ids = new Set(matches.filter(i => !focus || i.agent?.id === focus).map(i => i.id));
@@ -91,7 +93,7 @@ export function buildGraph(data: AgentMapData, view: MapView, filters: Filters, 
 export function statusLabel(status: string, es: boolean) {
   const labels: Record<string, [string, string]> = {
     running: ["Activo", "Running"], stopped: ["Detenido", "Stopped"], starting: ["Iniciando", "Starting"],
-    error: ["Error", "Error"], ready: ["Lista", "Ready"], assigned: ["Asignada", "Assigned"],
+    error: ["Error", "Error"], ready: ["Lista", "Ready"], assigned: ["Asignada", "Assigned"], waiting: ["En espera", "Waiting"],
     in_progress: ["En curso", "In progress"], blocked: ["Bloqueada", "Blocked"], done: ["Hecha", "Done"],
     cancelled: ["Cancelada", "Cancelled"], failed: ["Fallida", "Failed"],
   };

@@ -9,7 +9,7 @@ import "@xyflow/react/dist/style.css";
 
 import { AgentAvatar } from "../../components/AgentAvatar";
 import { useI18n } from "../../lib/i18n";
-import { statusLabel, taskOwner, total, type Graph, type Item, type Relation } from "./graph";
+import { statusLabel, taskOwner, taskState, total, type Graph, type Item, type Relation } from "./graph";
 
 const width = 232;
 const height = 106;
@@ -21,9 +21,8 @@ function Card({ data }: NodeProps<CardNode>) {
   const es = useI18n().locale === "es";
   const { item, active, choose } = data;
   const { agent, task } = item;
-  const status = task?.status ?? agent?.status ?? "";
-  const waiting = task?.status === "ready" && !!task.waiting_for.length;
-  const tone = waiting || status === "blocked" ? "warn" : ["done", "running"].includes(status) ? "success"
+  const status = task ? taskState(task) : agent?.status ?? "";
+  const tone = status === "waiting" || status === "blocked" ? "warn" : ["done", "running"].includes(status) ? "success"
     : ["failed", "error", "cancelled"].includes(status) ? "error" : status === "stopped" ? "neutral" : "info";
   return (
     <div className="map-card" data-active={active} data-tone={tone}>
@@ -42,7 +41,7 @@ function Card({ data }: NodeProps<CardNode>) {
         <span className="map-card-meta">
           <span className="v2-pill" data-tone={tone}>
             <span className="v2-pill-dot" />
-            {waiting ? (es ? "En espera" : "Waiting") : statusLabel(status, es)}
+            {statusLabel(status, es)}
           </span>
           <span>{task ? taskOwner(item, es) : agent?.runtime_type.toUpperCase()}</span>
         </span>

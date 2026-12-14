@@ -4,7 +4,7 @@ import type { AgentMapData, MapView } from "../../api/agentMap";
 import { useI18n } from "../../lib/i18n";
 import { useSessionStore } from "../../stores/sessionStore";
 import { extractErrorMessage, v2toast } from "../toast";
-import { allowedSupervisors, nameOf, statusLabel, taskOwner, type Graph, type Item } from "./graph";
+import { allowedSupervisors, nameOf, statusLabel, taskOwner, taskState, type Graph, type Item } from "./graph";
 
 type DetailsProps = {
   item: Item;
@@ -56,7 +56,7 @@ export function MapInspector({ item, data, graph, view, choose, edit, draft, set
       </div>
       {task ? (
         <>
-          <p>{item.channel} · {statusLabel(task.status, es)}</p>
+          <p>{item.channel} · {statusLabel(taskState(task), es)}</p>
           <p>{es ? "Responsable" : "Assignee"}: {taskOwner(item, es)}</p>
           {task.blocked_reason && <p className="map-note">{task.blocked_reason}</p>}
           {!!task.depends_on.length && <p>{es ? "Depende de" : "Depends on"} #{task.depends_on.join(", #")}</p>}
@@ -116,7 +116,7 @@ export function MapInspector({ item, data, graph, view, choose, edit, draft, set
               traffic.broadcast && `${es ? "Difusiones" : "Broadcasts"}: ${traffic.broadcast}`,
               traffic.other && `${es ? "Otros" : "Other"}: ${traffic.other}`,
             ].filter(Boolean).join(" · ")}</small>}
-            {other.task && <small>{taskOwner(other, es)} · {statusLabel(other.task.status, es)}</small>}
+            {other.task && <small>{taskOwner(other, es)} · {statusLabel(taskState(other.task), es)}</small>}
           </button>
         );
       })}

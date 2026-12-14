@@ -4,7 +4,7 @@ import { useAgentMap, type MapView } from "../../api/agentMap";
 import { useI18n } from "../../lib/i18n";
 import { useSessionStore } from "../../stores/sessionStore";
 import { v2toast } from "../toast";
-import { allowedSupervisors, buildGraph, emptyFilters, statusLabel, total, type Filters } from "./graph";
+import { allowedSupervisors, buildGraph, emptyFilters, statusLabel, taskState, total, type Filters } from "./graph";
 import { MapCanvas } from "./MapCanvas";
 import { MapInspector } from "./MapInspector";
 import "./map.css";
@@ -82,7 +82,7 @@ export function AgentMap({ compact, agentId, channelId }: MapProps) {
       "Prerequisite → dependent task · dashed: unmet prerequisite",
   };
   const agents = data?.agents ?? [];
-  const statuses = distinct(view === "dependencies" ? (data?.tasks ?? []).map(t => t.status) : agents.map(a => a.status));
+  const statuses = distinct(view === "dependencies" ? (data?.tasks ?? []).map(taskState) : agents.map(a => a.status));
   const storageKey = `hermeshq.map.v2.${user?.id}.${view}.${channel}.${focus ?? ""}`;
   const url = `/v2/map?view=${view}${channel ? `&channel=${channel}` : ""}${focus ? `&agent=${focus}` : ""}`;
   const reset = () => change(view, channelId ?? "", true);
@@ -148,11 +148,11 @@ export function AgentMap({ compact, agentId, channelId }: MapProps) {
       <div className="map-summary">
         <span>{hints[view]}</span>
         {graph && <strong>
-          {graph.items.length} {view === "dependencies" ? (es ? "tareas" : "tasks") : (es ? "agentes" : "agents")}
-          {" · "}{view === "communication" ? `${messages} ${es ? "mensajes" : "messages"}` :
-            view === "dependencies" ? `${blocked} ${es ? "bloqueadas" : "blocked"}` :
-            `${graph.links.length} ${es ? "enlaces" : "links"}`}
-          {view !== "dependencies" && isolated > 0 && ` · ${isolated} ${es ? "sin vínculos visibles" : "without visible links"}`}
+          {view === "dependencies" ? (es ? "Tareas" : "Tasks") : (es ? "Agentes" : "Agents")}: {graph.items.length}
+          {" · "}{view === "communication" ? `${es ? "Mensajes" : "Messages"}: ${messages}` :
+            view === "dependencies" ? `${es ? "Bloqueadas" : "Blocked"}: ${blocked}` :
+            `${es ? "Enlaces" : "Links"}: ${graph.links.length}`}
+          {view !== "dependencies" && isolated > 0 && ` · ${es ? "Sin vínculos visibles" : "Without visible links"}: ${isolated}`}
         </strong>}
       </div>
       {focus && !compact && <div className="map-note map-line">
