@@ -9,6 +9,9 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile
 from PIL import Image, UnidentifiedImageError
 
+from hermeshq.config import get_settings
+from hermeshq.models.agent import Agent
+
 ALLOWED_AVATAR_TYPES: dict[str, str] = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
@@ -28,6 +31,13 @@ AVATAR_MEDIA_TYPES: dict[str, str] = {
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
 }
+
+
+def agent_avatar_url(agent: Agent) -> str | None:
+    if not agent.avatar_filename:
+        return None
+    version = int(agent.updated_at.timestamp()) if agent.updated_at else 0
+    return f"{get_settings().api_prefix}/agents/{agent.id}/avatar?v={version}"
 
 
 def get_assets_root(base_path: Path) -> Path:

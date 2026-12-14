@@ -8,6 +8,7 @@ import { AgentAvatar } from "../../components/AgentAvatar";
 import { AreaChart, DonutChart, HBarChart, formatDuration } from "../charts";
 import { useI18n } from "../../lib/i18n";
 import { useSessionStore } from "../../stores/sessionStore";
+import { MapPreview } from "../components/MapPreview";
 
 function statusTone(status: string): "success" | "error" | "warn" | "neutral" {
   if (status === "running") return "success";
@@ -157,6 +158,7 @@ export function V2Dashboard() {
         </div>
       </div>
 
+      <MapPreview />
       <div className="v2-grid-2 v2-section" style={{ alignItems: "stretch" }}>
         <section className="v2-card">
           <div className="v2-card-header">

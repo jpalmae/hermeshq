@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 from fastapi import HTTPException, Request
-from sqlalchemy import false, select
+from sqlalchemy import false, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hermeshq.config import get_settings
@@ -17,6 +17,7 @@ from hermeshq.models.conversation_thread import ConversationThread
 from hermeshq.models.task import Task
 from hermeshq.schemas.agent import AgentCreate, AgentRead
 from hermeshq.services.auxiliary_models import sanitize_auxiliary_models
+from hermeshq.services.avatar import agent_avatar_url
 from hermeshq.services.avatar import build_avatar_path as _build_avatar_path_shared
 from hermeshq.services.managed_capabilities import get_managed_integration, list_available_integration_packages
 from hermeshq.services.runtime_profiles import get_runtime_profile
@@ -131,13 +132,9 @@ def _serialize_agent(request: Request, agent: Agent) -> AgentRead:
     if isinstance(agent.integration_configs, list):
         agent.integration_configs = {}
     payload = AgentRead.model_validate(agent)
-    avatar_url = None
-    if agent.avatar_filename:
-        version = int(agent.updated_at.timestamp()) if agent.updated_at else 0
-        avatar_url = f"{get_settings().api_prefix}/agents/{agent.id}/avatar?v={version}"
     return payload.model_copy(
         update={
-            "avatar_url": avatar_url,
+            "avatar_url": agent_avatar_url(agent),
             "has_avatar": bool(agent.avatar_filename),
             "auxiliary_models": sanitize_auxiliary_models(agent.auxiliary_models),
         }
@@ -252,7 +249,9 @@ async def _validate_supervisor(
         return
     if agent_id and supervisor_agent_id == agent_id:
         raise HTTPException(status_code=400, detail="Agent cannot supervise itself")
-    supervisor = await db.get(Agent, supervisor_agent_id)
+    if agent_id:
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('hermeshq.agent_hierarchy'))"))
+    supervisor = await db.get(Agent, supervisor_agent_id, populate_existing=True)
     if not supervisor:
         raise HTTPException(status_code=404, detail="Supervisor agent not found")
     if supervisor.is_archived:
@@ -260,12 +259,10 @@ async def _validate_supervisor(
     current_parent_id = supervisor.supervisor_agent_id
     seen: set[str] = set()
     while current_parent_id:
-        if current_parent_id in seen:
-            break
-        if agent_id and current_parent_id == agent_id:
+        if current_parent_id in seen or current_parent_id == agent_id:
             raise HTTPException(status_code=400, detail="Hierarchy cycle detected")
         seen.add(current_parent_id)
-        parent = await db.get(Agent, current_parent_id)
+        parent = await db.get(Agent, current_parent_id, populate_existing=True)
         current_parent_id = parent.supervisor_agent_id if parent else None
 
 

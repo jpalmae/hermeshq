@@ -298,6 +298,10 @@
   background: var(--v2-bg-sunken);
 }
 
+@media (min-width: 1241px) {
+  .v2-nav-link { padding-inline: 8px; }
+}
+
 .v2-nav-link[data-active="true"] {
   color: var(--v2-text);
   background: var(--v2-bg-sunken);

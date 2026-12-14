@@ -1615,6 +1615,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/agent-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Map */
+        get: operations["agent_map_api_dashboard_agent_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard/agents": {
         parameters: {
             query?: never;
@@ -4292,6 +4309,19 @@ export interface components {
              */
             user_scopes: string[];
         };
+        /** AgentMapRead */
+        AgentMapRead: {
+            /** Agents */
+            agents: components["schemas"]["MapAgent"][];
+            /** Channels */
+            channels: components["schemas"]["MapChannel"][];
+            /** Tasks */
+            tasks: components["schemas"]["MapTask"][];
+            /** Traffic */
+            traffic: components["schemas"]["MapTraffic"][];
+            /** Truncated */
+            truncated: boolean;
+        };
         /**
          * AgentModeUpdate
          * @description Payload for setting an agent's run mode.
@@ -6622,6 +6652,80 @@ export interface components {
             message: string;
             /** Success */
             success: boolean;
+        };
+        /** MapAgent */
+        MapAgent: {
+            /** Avatar Url */
+            avatar_url: string | null;
+            /** Friendly Name */
+            friendly_name: string | null;
+            /** Has Avatar */
+            has_avatar: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+            /** Runtime Type */
+            runtime_type: string;
+            /** Status */
+            status: string;
+            /** Supervisor Agent Id */
+            supervisor_agent_id: string | null;
+            /** Team Tags */
+            team_tags: string[];
+        };
+        /** MapChannel */
+        MapChannel: {
+            /** Agent Ids */
+            agent_ids: string[];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** MapTask */
+        MapTask: {
+            /** Assigned */
+            assigned: boolean;
+            /** Assigned Agent Id */
+            assigned_agent_id: string | null;
+            /** Blocked Reason */
+            blocked_reason: string | null;
+            /** Channel Id */
+            channel_id: string;
+            /** Depends On */
+            depends_on: number[];
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Waiting For */
+            waiting_for: number[];
+        };
+        /** MapTraffic */
+        MapTraffic: {
+            /** Broadcast */
+            broadcast: number;
+            /** Delegate */
+            delegate: number;
+            /** Delegate Result */
+            delegate_result: number;
+            /** Direct */
+            direct: number;
+            /** Other */
+            other: number;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
         };
         /** McpAccessTokenCreate */
         McpAccessTokenCreate: {
@@ -12148,6 +12252,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardActivityItemRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_map_api_dashboard_agent_map_get: {
+        parameters: {
+            query?: {
+                view?: "hierarchy" | "communication" | "dependencies";
+                channel_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentMapRead"];
                 };
             };
             /** @description Validation Error */

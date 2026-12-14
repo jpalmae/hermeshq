@@ -11,6 +11,7 @@ export default defineConfig({
           if (!id.includes("node_modules")) return undefined;
           if (id.includes("@xterm")) return "vendor-terminal";
           if (id.includes("@tanstack")) return "vendor-query";
+          if (id.includes("@xyflow") || id.includes("/d3-")) return "vendor-flow";
           if (id.includes("react") || id.includes("scheduler")) return "vendor-react";
           if (id.includes("axios") || id.includes("zustand")) return "vendor-data";
           return undefined;

@@ -11,6 +11,7 @@ from sqlalchemy import delete, false, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from hermeshq.core.events import EventAudience
 from hermeshq.core.security import (
     ensure_agent_access,
     get_accessible_agent_ids,
@@ -388,6 +389,12 @@ async def update_agent(
             if enabled:
                 await gateway_supervisor.restart_channel(agent_id, platform)
 
+    if "supervisor_agent_id" in update_data:
+        background_tasks.add_task(
+            request.app.state.event_broker.publish,
+            {"type": "agent.hierarchy_changed", "agent_id": agent_id},
+            audience=EventAudience.for_agent(agent_id),
+        )
     background_tasks.add_task(_post_save_background)
 
     result = await db.execute(select(Agent).options(selectinload(Agent.node)).where(Agent.id == agent_id))

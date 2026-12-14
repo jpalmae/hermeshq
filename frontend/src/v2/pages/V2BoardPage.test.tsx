@@ -95,11 +95,11 @@ const { V2BoardPage } = await import("./V2BoardPage");
 const { v2toast } = await import("../toast");
 const confirmar = window.confirm;
 
-function pintar() {
+function pintar(url = "/v2/board") {
   const cliente = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={cliente}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <I18nProvider locale="es">
           <V2BoardPage />
         </I18nProvider>
@@ -118,6 +118,23 @@ beforeEach(() => {
 });
 
 describe("V2BoardPage: tablero de trabajo compartido", () => {
+  it("abre desde el mapa el canal y el detalle aunque la tarjeta no esté en la primera página", () => {
+    mundo.canales = [CANAL, { ...CANAL, id: "c2", name: "Taller" }];
+    mundo.detalle = { ...tarea({ id: "t2", channel_id: "c2", title: "Decidir horario", status: "blocked" }), posts: [] };
+    pintar("/v2/board?channel=c2&task=t2");
+    expect(screen.getByRole("heading", { name: "Decidir horario" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Abrir mapa/ })).toHaveAttribute("href", "/v2/map?view=dependencies&channel=c2");
+    fireEvent.click(screen.getByRole("button", { name: /Operaciones/ }));
+    expect(screen.queryByRole("heading", { name: "Decidir horario" })).toBeNull();
+  });
+
+  it("no mezcla una tarea de otro canal al abrir un enlace desactualizado", () => {
+    mundo.detalle = { ...tarea({ id: "t2", channel_id: "c2", title: "Otro canal" }), posts: [] };
+    pintar("/v2/board?channel=c1&task=t2");
+    expect(screen.queryByText("Otro canal")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull();
+  });
+
   it("sin canales permite crear el primero con una persona invitada", async () => {
     mundo.canales = [];
     pintar();

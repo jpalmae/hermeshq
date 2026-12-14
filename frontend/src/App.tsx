@@ -37,6 +37,7 @@ const UsersPage = lazy(() => import("./pages/UsersPage").then(m => ({ default: m
 const V2Shell = lazy(() => import("./v2/components/V2Shell").then(m => ({ default: m.V2Shell })));
 const V2Dashboard = lazy(() => import("./v2/pages/V2Dashboard").then(m => ({ default: m.V2Dashboard })));
 const V2AgentsPage = lazy(() => import("./v2/pages/V2AgentsPage").then(m => ({ default: m.V2AgentsPage })));
+const V2MapPage = lazy(() => import("./v2/pages/V2MapPage").then(m => ({ default: m.V2MapPage })));
 const V2AgentDetailPage = lazy(() => import("./v2/pages/V2AgentDetailPage").then(m => ({ default: m.V2AgentDetailPage })));
 const V2TasksPage = lazy(() => import("./v2/pages/V2TasksPage").then(m => ({ default: m.V2TasksPage })));
 const V2SchedulesPage = lazy(() => import("./v2/pages/V2SchedulesPage").then(m => ({ default: m.V2SchedulesPage })));
@@ -198,6 +199,7 @@ export default function App() {
           <Route path="/v2" element={<Suspense fallback={<PageFallback />}><V2Shell /></Suspense>}>
             <Route index element={<Suspense fallback={<PageFallback />}><V2Dashboard /></Suspense>} />
             <Route path="agents" element={<Suspense fallback={<PageFallback />}><V2AgentsPage /></Suspense>} />
+            <Route path="map" element={<Suspense fallback={<PageFallback />}><V2MapPage /></Suspense>} />
             <Route path="agents/:agentId" element={<Suspense fallback={<PageFallback />}><V2AgentDetailPage /></Suspense>} />
             <Route path="builder" element={<Suspense fallback={<PageFallback />}><V2BuilderPage /></Suspense>} />
             <Route path="tasks" element={<Suspense fallback={<PageFallback />}><V2TasksPage /></Suspense>} />

@@ -14,6 +14,7 @@ from hermeshq.models.messaging_channel import MessagingChannel
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
 from hermeshq.routers.logs import actividad_visible_para
+from hermeshq.schemas.agent_map import AgentMapRead, MapView
 from hermeshq.schemas.dashboard import (
     DashboardActivityItemRead,
     DashboardAgentSummaryRead,
@@ -24,6 +25,7 @@ from hermeshq.schemas.dashboard import (
     DashboardTaskStatsRead,
     DashboardTokenStatsRead,
 )
+from hermeshq.services.agent_map import read_map
 from hermeshq.services.task_visibility import execution_clause, task_visibility_clause
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,16 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 def _active_agent_clause():
     return Agent.is_archived.is_(False)
+
+
+@router.get("/agent-map", response_model=AgentMapRead)
+async def agent_map(
+    view: MapView = "hierarchy",
+    channel_id: str | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> AgentMapRead:
+    return await read_map(db, current_user, view, channel_id)
 
 
 @router.get("/overview", response_model=DashboardOverviewRead)
