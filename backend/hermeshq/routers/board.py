@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hermeshq.core.security import get_current_user, require_admin
+from hermeshq.core.security import ensure_agent_access, get_current_user, require_admin
 from hermeshq.database import get_db_session
 from hermeshq.models.agent import Agent
 from hermeshq.models.board import BoardTask
@@ -385,12 +385,24 @@ async def create_task(
             avisos=avisos,
             ip=extract_ip(request),
         )
+        if payload.agent_id:
+            from hermeshq.services import board_assigner
+
+            await ensure_agent_access(db, user, payload.agent_id)
+            await db.execute(select(Agent.id).where(Agent.id == payload.agent_id).with_for_update())
+            pool = await board_assigner.candidates(db, canal.id)
+            selected = next((a for a, _ in pool if a.id == payload.agent_id), None)
+            if not selected or task.status != "ready" or await board.unsatisfied_dependencies(db, task):
+                raise HTTPException(status_code=409, detail="Agent or task is not ready for assignment")
+            await board_assigner.assign(db, task, selected, avisos)
         await db.commit()
     except board.BoardError as exc:
         await db.rollback()
         raise _http(exc) from exc
     await avisos.publicar(_emisor(request))
     board_assigner_wake()
+    if payload.agent_id:
+        request.app.state.supervisor.wake_dispatcher()
     return (await _tasks_read(db, [task], {}))[0]
 
 

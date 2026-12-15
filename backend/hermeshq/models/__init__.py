@@ -24,6 +24,7 @@ from hermeshq.models.mcp_access import McpAccessToken
 from hermeshq.models.message import AgentMessage
 from hermeshq.models.messaging_channel import MessagingChannel
 from hermeshq.models.mfa_code import MfaCode
+from hermeshq.models.mobile import MobileDevice, MobileRead
 from hermeshq.models.node import Node
 from hermeshq.models.oidc_provider import OidcProvider
 from hermeshq.models.password_reset import PasswordResetToken
@@ -76,6 +77,8 @@ __all__ = [
     "McpAccessToken",
     "MfaCode",
     "MessagingChannel",
+    "MobileDevice",
+    "MobileRead",
     "Node",
     "OidcProvider",
     "PasswordResetToken",

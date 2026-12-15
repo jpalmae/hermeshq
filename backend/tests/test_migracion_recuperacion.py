@@ -102,7 +102,7 @@ class TestRecoveryMigration:
         for table in NEW_TABLES:
             expected = {c.name for c in Base.metadata.tables[table].columns}
             assert schema[table] == expected, table
-        assert schema["version"] == "a5d829bc310f"
+        assert schema["version"] == "bc58da3ea927"
         assert "WHERE" in schema["indices"]["uq_task_execution_attempts_live_task"]
         assert "UNIQUE" in schema["indices"]["uq_tasks_scheduled_fire_key"]
 
@@ -115,4 +115,4 @@ class TestRecoveryMigration:
         assert "task_execution_attempts" not in schema
         assert "uq_tasks_scheduled_fire_key" not in schema["indices"]
         assert _alembic(tmp_path, empty_db, "upgrade", "head").returncode == 0
-        assert (await _schema(empty_db))["version"] == "a5d829bc310f"
+        assert (await _schema(empty_db))["version"] == "bc58da3ea927"

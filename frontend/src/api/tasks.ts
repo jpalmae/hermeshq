@@ -6,12 +6,12 @@ import type { Task, TaskBoardUpdate } from "../types/api";
 export const BOARD_COLUMNS = ["inbox", "planned", "running", "blocked", "review", "done", "failed"];
 export const PAGE_SIZE = 100;
 
-export function useTasks(agentId?: string, page?: number) {
+export function useTasks(agentId?: string, page?: number, conversationOnly = false) {
   return useQuery({
-    queryKey: ["tasks", agentId ?? "all", page ?? "recent"],
+    queryKey: ["tasks", agentId ?? "all", conversationOnly ? "conversation" : page ?? "recent"],
     queryFn: async () => {
       const { data } = await apiClient.get<Task[]>("/tasks", {
-        params: {agent_id: agentId || undefined, ...(page === undefined ? {} : {limit:PAGE_SIZE+1,offset:page*PAGE_SIZE})},
+        params: {agent_id: agentId || undefined, conversation_only: conversationOnly || undefined, ...(page === undefined ? {} : {limit:PAGE_SIZE+1,offset:page*PAGE_SIZE})},
       });
       return data;
     },

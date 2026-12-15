@@ -16,6 +16,18 @@ def execution_clause():
     )
 
 
+def personal_chat_clause(user_id: str):
+    md = Task.metadata_json
+    return and_(
+        task_visibility_clause(user_id),
+        md["conversation"].as_boolean().is_(True),
+        func.coalesce(md["source"].as_string(), "web").in_(("agent_conversation", "web", "mobile_app")),
+        func.coalesce(md["thread_user_id"].as_string(), user_id) == user_id,
+        md["scheduled_task_id"].as_string().is_(None),
+        md["board_task_id"].as_string().is_(None),
+    )
+
+
 def task_thread_user_id(task: Any) -> str | None:
     metadata = getattr(task, "metadata_json", None) or {}
     value = str(metadata.get("thread_user_id") or "").strip()

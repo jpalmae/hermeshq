@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -26,7 +27,12 @@ from hermeshq.services.chat_media import safe_upload
 from hermeshq.services.delivery import list_deliveries
 from hermeshq.services.metadata_cliente import metadata_cliente_segura
 from hermeshq.services.task_board import is_valid_board_column, next_board_order, runtime_status_to_board_column
-from hermeshq.services.task_visibility import execution_clause, task_visibility_clause, task_visible_to_user
+from hermeshq.services.task_visibility import (
+    execution_clause,
+    personal_chat_clause,
+    task_visibility_clause,
+    task_visible_to_user,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/tasks", tags=["tasks"])
@@ -39,6 +45,7 @@ async def list_tasks(
     offset: int = 0,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
+    conversation_only: bool = False,
 ) -> list[TaskListRead]:
     limit = max(1, min(limit, 500))
     offset = max(0, offset)
@@ -52,6 +59,8 @@ async def list_tasks(
     )
     if agent_id:
         statement = statement.where(Task.agent_id == agent_id)
+    if conversation_only:
+        statement = statement.where(personal_chat_clause(current_user.id))
     if not is_admin(current_user):
         accessible_ids = await get_accessible_agent_ids(db, current_user)
         if agent_id and agent_id not in accessible_ids:
@@ -79,6 +88,26 @@ async def create_task(
         raise HTTPException(status_code=400, detail="Archived agents cannot receive new tasks")
     payload_data = payload.model_dump()
     metadata = metadata_cliente_segura(payload_data.pop("metadata", None))
+    if metadata.get("source") == "mobile_app" and metadata.get("conversation") and payload.metadata.get("message_id"):
+        try:
+            message_id = str(UUID(str(payload.metadata["message_id"])))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Invalid message ID") from exc
+        await db.execute(select(User.id).where(User.id == current_user.id).with_for_update())
+        previous = await db.scalar(
+            select(Task).where(
+                Task.agent_id == agent.id,
+                Task.created_by_user_id == current_user.id,
+                Task.metadata_json["mobile_message_id"].as_string() == message_id,
+            )
+        )
+        if previous:
+            if previous.prompt != payload.prompt or [f["path"] for f in metadata.get("attachments", [])] != [
+                f["path"] for f in previous.metadata_json.get("attachments", [])
+            ]:
+                raise HTTPException(status_code=409, detail="Message ID already used")
+            return TaskRead.model_validate(previous)
+        metadata["mobile_message_id"] = message_id
     raw_files = payload.metadata.get("attachments")
     if raw_files and agent.runtime_type == "hermes":
         if not isinstance(raw_files, list):

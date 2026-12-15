@@ -59,7 +59,7 @@ export function V2AgentDetailPage() {
   const { agentId = "" } = useParams();
   const navigate = useNavigate();
   const { data: agent, isLoading } = useAgent(agentId);
-  const { data: tasks, isError:tasksError, refetch:reloadTasks } = useTasks(agentId);
+  const { data: tasks, isError:tasksError, refetch:reloadTasks } = useTasks(agentId, undefined, true);
   const startAgent = useAgentAction("start");
   const stopAgent = useAgentAction("stop");
   const restoreAgent = useAgentAction("restore");
@@ -87,7 +87,7 @@ export function V2AgentDetailPage() {
 
   const sortedTasks = useMemo(
     () => (tasks ?? []).filter(({metadata:m}) => m?.conversation && !m.board_task_id && !m.scheduled_task_id &&
-      (!m.source || m.source === "agent_conversation" || m.source === "web") &&
+      (!m.source || m.source === "agent_conversation" || m.source === "web" || m.source === "mobile_app") &&
       (!m.thread_user_id || m.thread_user_id === currentUser?.id)).filter(task =>
         agent?.runtime_type !== "hermes" || (task.created_by_user_id || task.metadata?.thread_user_id) === currentUser?.id
       ).reverse(),
