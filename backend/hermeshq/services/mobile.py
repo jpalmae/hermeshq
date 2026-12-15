@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import re
+from base64 import urlsafe_b64decode
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import http_ece
 import httpx
+from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +29,7 @@ from hermeshq.services.task_visibility import execution_clause, task_visibility_
 logger = logging.getLogger(__name__)
 PUSH_API = "https://exp.host/--/api/v2/push"
 LABELS = {
+    "test": ("Notificaciones activas", "Notifications enabled"),
     "approval": ("Decisión pendiente", "Approval needed"),
     "blocked": ("Tarea bloqueada", "Blocked task"),
     "offline": ("Agente no disponible", "Agent unavailable"),
@@ -103,6 +109,33 @@ def quiet(prefs: dict, now: datetime) -> bool:
     return start <= hour < end if start <= end else hour >= start or hour < end
 
 
+async def publish_ntfy(client: httpx.AsyncClient, device: MobileDevice, kind: str, ref: str) -> None:
+    topic = device.token.removeprefix("ntfy:")
+    if not re.fullmatch(r"up[A-Za-z0-9]{12}", topic):
+        raise ValueError("Invalid UnifiedPush topic")
+    prefs = device.preferences
+    data = {
+        "kind": kind,
+        "ref": ref,
+        "binding": prefs["binding"],
+        "body": LABELS[kind][int(prefs["language"] == "en")],
+        "expires": int(utcnow().timestamp()) + 900,
+    }
+    encrypted = http_ece.encrypt(
+        json.dumps(data, separators=(",", ":")).encode(),
+        private_key=ec.generate_private_key(ec.SECP256R1()),
+        dh=urlsafe_b64decode(prefs["p256dh"] + "="),
+        auth_secret=urlsafe_b64decode(prefs["auth"] + "=="),
+        version="aes128gcm",
+    )
+    response = await client.post(
+        f"http://ntfy:8080/{topic}?up=1",
+        content=encrypted,
+        headers={"Content-Type": "application/octet-stream", "X-Firebase": "no"},
+    )
+    response.raise_for_status()
+
+
 async def notify(db: AsyncSession, device: MobileDevice, user: User, client: httpx.AsyncClient) -> None:
     prefs = device.preferences
     if device.receipts and not await check_receipts(db, device, client):
@@ -135,7 +168,21 @@ async def notify(db: AsyncSession, device: MobileDevice, user: User, client: htt
                 "ttl": 900,
             }
         )
-    if messages:
+    if messages and device.token.startswith("ntfy:"):
+        for index, msg in enumerate(messages):
+            data = msg["data"]
+            if index < 10:
+                try:
+                    await publish_ntfy(client, device, data["kind"], data["ref"])
+                    continue
+                except httpx.HTTPError:
+                    logger.warning("UnifiedPush delivery unavailable; will retry")
+            if data["kind"] == "recovered":
+                prior = "offline:" + data["ref"]
+                current[prior] = device.observed[prior]
+            else:
+                current.pop(f"{data['kind']}:{data['ref']}", None)
+    elif messages:
         response = await client.post(f"{PUSH_API}/send", json=messages[:10])
         response.raise_for_status()
         tickets = response.json()["data"]
@@ -202,7 +249,10 @@ async def push_loop(factory) -> None:
                 await db.commit()
             if not tokens:
                 continue
-            async with httpx.AsyncClient(timeout=8, headers=headers) as client:
+            async with (
+                httpx.AsyncClient(timeout=8, headers=headers) as client,
+                httpx.AsyncClient(timeout=8, trust_env=False) as ntfy,
+            ):
                 for token in tokens:
                     try:
                         async with factory() as db:
@@ -215,7 +265,7 @@ async def push_loop(factory) -> None:
                                 continue
                             user = await db.get(User, device.user_id)
                             if user and user.is_active:
-                                await notify(db, device, user, client)
+                                await notify(db, device, user, ntfy if token.startswith("ntfy:") else client)
                             else:
                                 await db.delete(device)
                             await db.commit()

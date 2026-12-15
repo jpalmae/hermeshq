@@ -122,6 +122,7 @@ services:
       - internal
       - default
       - runtime-control
+      - mobile-push
 
   runtime-runner:
     image: ${RUNTIME_IMAGE:-hermeshq-runtime:local}
@@ -219,6 +220,28 @@ services:
     networks:
       - default
 
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.4@sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+    command: serve
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    environment:
+      NTFY_LISTEN_HTTP: ":8080"
+      NTFY_WEB_ROOT: disable
+      NTFY_CACHE_DURATION: 15m
+      NTFY_LOG_LEVEL: warn
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    networks:
+      - mobile-push
+    mem_limit: 128m
+
   frontend:
     build:
       context: .
@@ -239,12 +262,15 @@ services:
         max-file: "3"
     networks:
       - default
+      - mobile-push
 
 volumes:
   hermeshq_postgres:
   hermeshq_workspaces:
 
 networks:
+  mobile-push:
+    internal: true
   internal:
     internal: true
   runtime-control:

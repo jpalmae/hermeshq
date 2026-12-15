@@ -1,10 +1,13 @@
+from base64 import urlsafe_b64decode
 from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import httpx
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +18,7 @@ from hermeshq.models.base import utcnow
 from hermeshq.models.mobile import MobileDevice, MobileRead
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
-from hermeshq.services.mobile import alert_keys, alerts
+from hermeshq.services.mobile import alert_keys, alerts, publish_ntfy
 from hermeshq.services.task_visibility import personal_chat_clause
 
 router = APIRouter(prefix="/mobile", tags=["mobile"])
@@ -74,13 +77,25 @@ async def list_alerts(user: User = Depends(get_current_user), db: AsyncSession =
 
 
 class Device(BaseModel):
-    token: str = Field(pattern=r"^(Expo|Exponent)PushToken\[[a-zA-Z0-9_-]{8,200}\]$")
+    token: str = Field(pattern=r"^((Expo|Exponent)PushToken\[[a-zA-Z0-9_-]{8,200}\]|ntfy:up[A-Za-z0-9]{12})$")
+    p256dh: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{87}$")
+    auth: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{22}$")
     binding: UUID
     language: Literal["es", "en"]
     timezone: str = Field(max_length=80)
     start: int = Field(ge=0, le=23)
     end: int = Field(ge=0, le=23)
     critical_only: bool = False
+
+    @model_validator(mode="after")
+    def validate_provider(self) -> "Device":
+        if self.token.startswith("ntfy:"):
+            if not self.p256dh or not self.auth:
+                raise ValueError("Missing Web Push keys")
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), urlsafe_b64decode(self.p256dh + "="))
+        elif self.p256dh or self.auth:
+            raise ValueError("Unexpected Web Push keys")
+        return self
 
 
 @router.put("/device")
@@ -91,7 +106,7 @@ async def register(
         ZoneInfo(payload.timezone)
     except (ValueError, ZoneInfoNotFoundError) as exc:
         raise HTTPException(422, "Invalid timezone") from exc
-    prefs = payload.model_dump(mode="json", exclude={"token"})
+    prefs = payload.model_dump(mode="json", exclude={"token"}, exclude_none=True)
     values = {"user_id": user.id, "preferences": prefs, "expires_at": utcnow() + timedelta(days=30)}
     await db.execute(
         delete(MobileDevice).where(
@@ -102,11 +117,43 @@ async def register(
     )
     existing = await db.get(MobileDevice, payload.token, with_for_update=True)
     if existing and existing.user_id == user.id and existing.preferences.get("binding") == str(payload.binding):
+        if "last_test" in existing.preferences:
+            prefs["last_test"] = existing.preferences["last_test"]
         values.update(observed=existing.observed, receipts=existing.receipts)
     else:
         values.update(observed=alert_keys(await alerts(db, user)), receipts={})
     stmt = insert(MobileDevice).values(token=payload.token, **values)
     await db.execute(stmt.on_conflict_do_update(index_elements=["token"], set_=values))
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/device/{binding}/test")
+async def test_notification(
+    binding: UUID, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db_session)
+) -> dict:
+    device = await db.scalar(
+        select(MobileDevice)
+        .where(
+            MobileDevice.user_id == user.id,
+            MobileDevice.preferences["binding"].as_string() == str(binding),
+            MobileDevice.expires_at > utcnow(),
+            MobileDevice.token.startswith("ntfy:"),
+        )
+        .with_for_update()
+    )
+    if not device:
+        raise HTTPException(404, "Device not registered")
+    prefs = device.preferences
+    now = int(utcnow().timestamp())
+    if now - prefs.get("last_test", 0) < 60:
+        raise HTTPException(429, "Try again in a minute")
+    try:
+        async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
+            await publish_ntfy(client, device, "test", "")
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Push service unavailable") from exc
+    device.preferences = {**prefs, "last_test": now}
     await db.commit()
     return {"ok": True}
 
