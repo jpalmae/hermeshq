@@ -28,6 +28,7 @@ export function TaskFiles({ task, input = false }: { task: Task; input?: boolean
     <>
       {files.map((file) => {
         const id = file?.file_id ?? /^uploads\/([0-9a-f-]{36})\./i.exec(file?.path ?? "")?.[1];
+        if (file?.deleted) return <small key={id}>{locale === "es" ? "Archivo eliminado" : "Deleted file"} · {file.filename}</small>;
         return (
           id && (
             <button key={id} className="v2-btn v2-btn-secondary" onClick={() => void download(id, file.filename || id)}>

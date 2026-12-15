@@ -1,10 +1,9 @@
 import logging
-import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, false, func, select, text
+from sqlalchemy import Text, cast, desc, false, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, load_only
 
@@ -19,9 +18,11 @@ from hermeshq.database import get_db_session
 from hermeshq.models.conversation_thread import ConversationThread
 from hermeshq.models.task import Task
 from hermeshq.models.user import User
+from hermeshq.routers.attachments import validate_task_files
 from hermeshq.schemas.delivery import DeliveryRead
 from hermeshq.schemas.task import TaskBoardUpdate, TaskCreate, TaskListRead, TaskQueueStateRead, TaskRead
 from hermeshq.services.agent_diagnostics import MODEL_PROMPT, model_settings
+from hermeshq.services.chat_media import safe_upload
 from hermeshq.services.delivery import list_deliveries
 from hermeshq.services.metadata_cliente import metadata_cliente_segura
 from hermeshq.services.task_board import is_valid_board_column, next_board_order, runtime_status_to_board_column
@@ -78,6 +79,13 @@ async def create_task(
         raise HTTPException(status_code=400, detail="Archived agents cannot receive new tasks")
     payload_data = payload.model_dump()
     metadata = metadata_cliente_segura(payload_data.pop("metadata", None))
+    raw_files = payload.metadata.get("attachments")
+    if raw_files and agent.runtime_type == "hermes":
+        if not isinstance(raw_files, list):
+            raise HTTPException(status_code=422, detail="Invalid attachments")
+        await validate_task_files(
+            db, request.app.state.workspace_manager, current_user, agent.id, metadata, len(raw_files)
+        )
     if payload.metadata.get("model_check") is True:
         if not is_admin(current_user):
             raise HTTPException(status_code=403, detail="Administrator required for a model check")
@@ -235,17 +243,32 @@ async def delete_task(
     if workspace_manager:
         try:
             workspace: Path = workspace_manager.build_workspace_path(task.agent_id)
-            workspace_root = str(workspace.resolve())
             for att in (task.metadata_json or {}).get("attachments", []):
                 rel = att.get("path", "")
                 if not rel:
                     continue
-                file_path = (workspace / rel).resolve()
-                if not str(file_path).startswith(workspace_root + os.sep) and str(file_path) != workspace_root:
-                    logger.warning("Skipping attachment path outside workspace: %s", rel)
+                file_path = workspace / rel
+                if not safe_upload(workspace, file_path):
+                    continue
+                if workspace_manager.propietario_adjunto(task.agent_id, file_path.stem) not in (
+                    None,
+                    current_user.id,
+                ) and not is_admin(current_user):
+                    continue
+                shared = await db.scalar(
+                    select(Task.id)
+                    .where(
+                        Task.agent_id == task.agent_id,
+                        Task.id != task.id,
+                        cast(Task.metadata_json, Text).contains(file_path.stem),
+                    )
+                    .limit(1)
+                )
+                if shared:
                     continue
                 if file_path.is_file():
                     file_path.unlink()
+                    workspace_manager.borrar_propietario_adjunto(task.agent_id, file_path.stem)
         except Exception:
             logger.warning("Could not clean up attachments for task %s", task_id, exc_info=True)
 

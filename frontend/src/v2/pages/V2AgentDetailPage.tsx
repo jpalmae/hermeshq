@@ -26,6 +26,7 @@ import { V2AgentDevicesTab } from "./V2AgentDevicesTab";
 import { AgentDiagnostics } from "../components/AgentDiagnostics";
 import { DeliveryHistory } from "../components/DeliveryHistory";
 import { MapPreview } from "../components/MapPreview";
+import { HermesChat } from "../chat/HermesChat";
 import { useI18n } from "../../lib/i18n";
 
 type DetailTab = "conversation" | "diagnostics" | "relations" | "deliveries" | "config" | "channels" | "integrations" | "terminal" | "skills" | "workspace" | "ledger" | "activity" | "permissions" | "devices";
@@ -87,8 +88,10 @@ export function V2AgentDetailPage() {
   const sortedTasks = useMemo(
     () => (tasks ?? []).filter(({metadata:m}) => m?.conversation && !m.board_task_id && !m.scheduled_task_id &&
       (!m.source || m.source === "agent_conversation" || m.source === "web") &&
-      (!m.thread_user_id || m.thread_user_id === currentUser?.id)).reverse(),
-    [tasks,currentUser?.id],
+      (!m.thread_user_id || m.thread_user_id === currentUser?.id)).filter(task =>
+        agent?.runtime_type !== "hermes" || (task.created_by_user_id || task.metadata?.thread_user_id) === currentUser?.id
+      ).reverse(),
+    [tasks,currentUser?.id,agent?.runtime_type],
   );
 
   useEffect(() => {
@@ -328,7 +331,15 @@ export function V2AgentDetailPage() {
           {probe && <button className="v2-btn v2-btn-secondary" disabled={startAgent.isPending || createTask.isPending} onClick={() => void probe()}>{es ? "Probar modelo" : "Test model"}</button>}
           {isAdmin && !agent.api_key_ref && <span className="v2-field-hint">{es ? "Sin clave asignada al agente. Verifica las credenciales del proveedor en Configuración." : "No agent key selected. Check provider credentials in Settings."}</span>}
         </div>
-        <section className="v2-card" style={{ display: "flex", flexDirection: "column", height: "62vh" }}>
+        {agent.runtime_type === "hermes" ? (
+          <HermesChat key={`${agent.id}:${currentUser?.id}`} agent={agent} user={currentUser?.id ?? ""} tasks={sortedTasks}
+            retry={tasksError ? () => void reloadTasks() : undefined}
+            busy={startAgent.isPending || createTask.isPending}
+            start={() => startAgent.mutateAsync(agent.id)}
+            send={(prompt, attachments) => createTask.mutateAsync({
+              agent_id: agent.id, prompt, metadata: { conversation: true, source: "agent_conversation", attachments },
+            })} />
+        ) : <section className="v2-card" style={{ display: "flex", flexDirection: "column", height: "62vh" }}>
           <div className="v2-card-header">
             <h2 className="v2-card-title">{t("v2.conversation")}</h2>
             <span className="v2-mono" style={{ fontSize: 11, color: "var(--v2-text-muted)" }}>
@@ -419,7 +430,7 @@ export function V2AgentDetailPage() {
               {isRunning ? t("v2.send") : es ? "Iniciar y enviar" : "Start and send"}
             </button>
           </form>
-        </section>
+        </section>}
         </>
       ) : null}
 

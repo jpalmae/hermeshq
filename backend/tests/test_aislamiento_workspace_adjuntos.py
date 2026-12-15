@@ -53,6 +53,8 @@ class TestAislamientoWorkspaceYAdjuntos:
         from hermeshq.models.user import User
         from hermeshq.routers.agents_workspace import router as workspace_router
         from hermeshq.routers.attachments import router as attachments_router
+        from hermeshq.routers.tasks import router as tasks_router
+        from hermeshq.routers.voice import router as voice_router
 
         usuarios = {}
         for nombre, rol in (("admin", "admin"), ("a", "user"), ("b", "user"), ("c", "user")):
@@ -75,6 +77,8 @@ class TestAislamientoWorkspaceYAdjuntos:
         app = FastAPI()
         app.include_router(workspace_router, prefix="/api")
         app.include_router(attachments_router, prefix="/api")
+        app.include_router(tasks_router, prefix="/api")
+        app.include_router(voice_router, prefix="/api")
         app.state.workspace_manager = manager
         actual = {"usuario": usuarios["admin"]}
 
@@ -118,6 +122,127 @@ class TestAislamientoWorkspaceYAdjuntos:
         uploads = entorno["manager"].build_workspace_path(entorno["agent_id"]) / "uploads"
         nombres = json.loads((uploads / ".nombres.json").read_text(encoding="utf-8"))
         assert nombres[guardado] == "Pruebas Gestión.txt"
+
+    async def test_chat_hermes_archivos_de_usuario_y_reutilizacion(self, entorno):
+        client, agent_id = entorno["client"], entorno["agent_id"]
+        url = f"/api/agents/{agent_id}/attachments"
+        file_id = await self._subir(entorno, "a")
+        reference = {"path": f"uploads/{file_id}.txt", "media_type": "text/html", "filename": "falso.html"}
+        payload = {
+            "agent_id": agent_id,
+            "prompt": "Resume",
+            "metadata": {"conversation": True, "source": "agent_conversation", "attachments": [reference]},
+        }
+        entorno["como"]("b")
+        assert (await client.post("/api/tasks", json=payload)).status_code == 404
+        assert (await client.get(f"{url}/{file_id}/preview")).status_code == 404
+        entorno["como"]("a")
+        first = await client.post("/api/tasks", json=payload)
+        assert first.status_code == 201, first.text
+        canonical = first.json()["metadata"]["attachments"][0]
+        assert canonical["filename"] == "nota.txt" and canonical["media_type"] == "text/plain"
+        assert canonical["file_id"] == file_id
+        assert (await client.get(f"{url}/{file_id}/preview")).text == "secreto de a"
+        assert (await client.delete(f"{url}/{file_id}")).status_code == 409
+        other = await self._subir(entorno, "b")
+        assert (await client.get(url)).json()["files"] == []
+        entorno["como"]("a")
+        payload["metadata"]["attachments"].append({"path": f"uploads/{other}.txt"})
+        assert (await client.post("/api/tasks", json=payload)).status_code == 404
+        payload["metadata"]["attachments"] = [canonical]
+        second = await client.post("/api/tasks", json=payload)
+        assert second.status_code == 201
+        assert (await client.delete("/api/tasks/" + first.json()["id"])).status_code == 204
+        assert (await client.get(f"{url}/{file_id}")).content == b"secreto de a"
+        records = (await client.get(url)).json()["files"]
+        assert [row["file_id"] for row in records] == [file_id]
+        assert (await client.delete("/api/tasks/" + second.json()["id"])).status_code == 204
+        assert (await client.get(f"{url}/{file_id}")).status_code == 404
+
+    async def test_galeria_no_mezcla_canal_ni_usuario_y_excluye_pi(self, entorno):
+        from hermeshq.models.agent import Agent
+
+        client, agent_id = entorno["client"], entorno["agent_id"]
+        url = f"/api/agents/{agent_id}/attachments"
+        for user, source in [("a", "web"), ("b", "agent_conversation"), ("a", "public_chat")]:
+            file_id = self._archivo_legado(entorno, b"generado")
+            await self._tarea(
+                entorno,
+                user,
+                {
+                    "conversation": True,
+                    "source": source,
+                    "response_attachments": [{"file_id": file_id, "filename": f"{user}-{source}.txt"}],
+                },
+            )
+        entorno["como"]("a")
+        assert [item["filename"] for item in (await client.get(url)).json()["files"]] == ["a-web.txt"]
+        entorno["como"]("admin")
+        assert (await client.get(url)).json()["files"] == []
+        entorno["como"]("c")
+        assert (await client.get(url)).status_code == 403
+        assert (await client.get("/api/voice/config", params={"agent_id": agent_id})).status_code == 403
+        entorno["como"]("b")
+        agent = await entorno["db"].get(Agent, agent_id)
+        agent.runtime_type = "pi"
+        await entorno["db"].commit()
+        assert (await client.get(url)).status_code == 404
+        assert (await client.get("/api/voice/config", params={"agent_id": agent_id})).status_code == 404
+
+    async def test_vista_previa_no_sigue_enlaces(self, entorno, tmp_path):
+        file_id = await self._subir(entorno, "a")
+        path = entorno["manager"].build_workspace_path(entorno["agent_id"]) / "uploads" / f"{file_id}.txt"
+        outside = tmp_path / "otro.txt"
+        outside.write_text("privado")
+        path.unlink()
+        path.symlink_to(outside)
+        url = f"/api/agents/{entorno['agent_id']}/attachments/{file_id}"
+        assert (await entorno["client"].get(url + "/preview")).status_code == 404
+        assert (await entorno["client"].get(url)).status_code == 404
+
+    async def test_archivo_devuelto_no_desaparece_hasta_borrado_explicito(self, entorno):
+        client, agent_id = entorno["client"], entorno["agent_id"]
+        url = f"/api/agents/{agent_id}/attachments"
+        generated = self._archivo_legado(entorno, b"entrega")
+        await self._tarea(
+            entorno,
+            "a",
+            {
+                "source": "agent_conversation",
+                "conversation": True,
+                "response_attachments": [{"file_id": generated, "filename": "resultado.txt"}],
+            },
+        )
+        entorno["como"]("a")
+        shared = (await client.get(url)).json()["files"][0]
+        assert shared["sent"] is False
+        payload = {
+            "agent_id": agent_id,
+            "prompt": "Revisa",
+            "metadata": {"source": "agent_conversation", "conversation": True, "attachments": [shared]},
+        }
+        reuse = await client.post("/api/tasks", json=payload)
+        assert reuse.status_code == 201
+        assert len((await client.get(url)).json()["files"]) == 1
+        assert (await client.delete("/api/tasks/" + reuse.json()["id"])).status_code == 204
+        assert (await client.get(f"{url}/{generated}")).content == b"entrega"
+        assert (await client.delete(f"{url}/{generated}")).status_code == 200
+        assert not (await client.get(url)).json()["files"]
+        task = (await client.get(f"/api/tasks/{shared['task_id']}")).json()
+        assert task["metadata"]["response_attachments"][0]["deleted"] is True
+
+    async def test_no_acepta_archivos_vacios_duplicados_o_mas_de_veinte(self, entorno):
+        client, agent_id = entorno["client"], entorno["agent_id"]
+        url = f"/api/agents/{agent_id}/attachments"
+        file_id = await self._subir(entorno, "b")
+        assert (await client.post(url, files={"file": ("vacio.txt", b"")})).status_code == 400
+        for count in (2, 21):
+            payload = {
+                "agent_id": agent_id,
+                "prompt": "ver",
+                "metadata": {"conversation": True, "attachments": [{"path": f"uploads/{file_id}.txt"}] * count},
+            }
+            assert (await client.post("/api/tasks", json=payload)).status_code == 422
 
     def _archivo_legado(self, entorno, contenido: bytes) -> str:
         file_id = str(uuid.uuid4())

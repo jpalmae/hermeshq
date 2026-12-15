@@ -78,6 +78,26 @@ def _default_whisper_model() -> str:
     return "small"
 
 
+async def agent_voice_engine(session: AsyncSession, agent) -> tuple[str | None, dict]:
+    from hermeshq.services.managed_capabilities import get_managed_integration
+    from hermeshq.services.managed_integration_config import build_trusted_integration_config
+
+    settings = await session.get(AppSettings, "default")
+    enabled = (settings.enabled_integration_packages if settings else None) or []
+    for slug in ("voice-local", "voice-edge"):
+        if slug not in enabled or slug not in (agent.integration_configs or {}):
+            continue
+        integration = get_managed_integration(slug, enabled)
+        if not integration:
+            continue
+        cfg = build_trusted_integration_config(agent, slug, integration)
+        if cfg:
+            if cfg.get("stt_model") not in {"tiny", "base", "small", "medium", "large-v3"}:
+                cfg["stt_model"] = _default_whisper_model()
+            return slug, cfg
+    return None, {}
+
+
 async def resolve_active_voice_engine(
     session: AsyncSession,
 ) -> tuple[str | None, dict[str, Any]]:
@@ -175,7 +195,10 @@ def _load_whisper(model_name: str):
     from faster_whisper import WhisperModel
 
     logger.info("Loading Whisper model: %s", model_name)
-    _WHISPER_MODEL = WhisperModel(model_name, device="cpu", compute_type="int8")
+    try:
+        _WHISPER_MODEL = WhisperModel(model_name, device="cpu", compute_type="int8", local_files_only=True)
+    except (RuntimeError, ValueError, OSError):
+        _WHISPER_MODEL = WhisperModel(model_name, device="cpu", compute_type="int8")
     _WHISPER_MODEL_NAME = model_name
     return _WHISPER_MODEL
 

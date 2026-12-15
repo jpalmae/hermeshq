@@ -1,0 +1,105 @@
+.hermes-chat {
+  display: flex;
+  flex-direction: column;
+  height: clamp(510px, 69dvh, 980px);
+  min-width: 0;
+  position: relative;
+}
+.hermes-chat[data-dragging="true"] {
+  outline: 2px dashed var(--v2-accent);
+  outline-offset: -3px;
+  background: var(--v2-accent-subtle);
+}
+.hermes-chat .v2-chat {
+  flex: 1;
+  min-height: 100px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.hermes-chat .v2-empty { margin: auto; }
+.hermes-chat .v2-chat-msg { overflow-wrap: anywhere; flex: none; min-width: 0; }
+.hermes-chat .v2-chat-meta { flex-wrap: wrap; gap: 4px 14px; opacity: 1; }
+.hermes-chat .v2-chat-msg[data-role="assistant"] .v2-chat-meta { color: var(--v2-text-secondary); }
+.hermes-chat .v2-chat-meta a { color: inherit; }
+.chat-request, .chat-text pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-editor { padding: 10px 14px; border-top: 1px solid var(--v2-border); }
+.chat-editor textarea.v2-input { display: block; resize: vertical; min-height: 44px; max-height: 13dvh; height: auto; width: 100%; }
+.chat-tools, .chat-voice, .chat-file-actions, .chat-filename, .chat-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.chat-tools { margin-top: 8px; }
+.chat-hint { margin-bottom: 8px; font-size: 12px; color: var(--v2-text-secondary); }
+.chat-tools [type="submit"] { margin-left: auto; }
+.chat-rec { height: 10px; width: 10px; border-radius: 50%; background: var(--v2-danger); }
+.chat-files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  max-width: 100%;
+}
+.chat-files article { min-width: 0; width: min(100%, 310px); }
+.chat-drafts { margin: 0 0 10px; overflow-y: auto; max-height: min(25dvh, 240px); }
+.chat-file {
+  min-width: 0;
+  width: min(100%, 310px);
+  border-radius: 10px;
+  border: 1px solid var(--v2-border);
+  padding: 9px;
+  background: var(--v2-bg-sunken);
+  color: var(--v2-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.chat-filename { justify-content: space-between; margin-bottom: 4px; }
+.chat-filename strong { font-weight: 600; }
+.chat-filename small, .chat-gallery small { color: var(--v2-text-secondary); }
+.chat-file-actions details { width: 100%; }
+.chat-file-actions summary { cursor: pointer; }
+.chat-file-actions .v2-btn { padding: 4px 7px; font-size: 12px; }
+.chat-picture { width: 100%; cursor: zoom-in; display: block; margin-bottom: 8px; }
+.chat-thumbnail { display: grid; place-items: center; height: 122px; }
+.chat-thumbnail img { object-fit: contain; max-height: 122px; max-width: 100%; border-radius: 5px; }
+.chat-image img, .chat-pdf img { max-width: 100%; margin: 0 auto; display: block; }
+.chat-image img { max-height: 72dvh; object-fit: contain; }
+.chat-voice { margin-top: 6px; }
+.chat-audio audio, .chat-voice audio { display: block; width: 278px; max-width: 100%; height: 42px; margin-bottom: 4px; }
+.chat-popup {
+  max-width: calc(100vw - 22px);
+  width: 800px;
+  max-height: 88dvh;
+  margin: auto;
+  background: var(--v2-bg-sunken);
+  color: var(--v2-text);
+  border: 1px solid var(--v2-border);
+  border-radius: 14px;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 14px;
+}
+.chat-popup::backdrop { background: rgb(3 10 20 / 62%); }
+.chat-popup .v2-card-header { position: sticky; top: 0; z-index: 1; gap: 8px; background: var(--v2-bg-sunken); }
+.chat-popup .v2-card-title { overflow-wrap: anywhere; min-width: 0; }
+.chat-popup .v2-card-header + * { display: block; }
+.chat-gallery, .chat-text { padding: 14px; }
+.chat-gallery .chat-files { margin: 12px 0; gap: 14px; }
+.chat-gallery article { flex: 1 1 300px; }
+.chat-gallery .chat-file { width: 100%; }
+.chat-text pre { font-size: 13px; line-height: 1.6; margin: 8px 0; }
+@media (max-width: 650px) {
+  .hermes-chat { height: max(565px, 78dvh); }
+  .hermes-chat .v2-chat { padding: 9px; }
+  .hermes-chat .v2-chat-msg { max-width: 96%; padding: 8px; }
+  .chat-editor { padding: 8px; }
+  .chat-editor textarea.v2-input { font-size: 16px; }
+  .chat-tools .v2-btn { font-size: 13px; padding-inline: 8px; min-height: 38px; }
+  .chat-file-actions .v2-btn { min-height: 36px; }
+  .chat-gallery { padding: 10px; }
+}
