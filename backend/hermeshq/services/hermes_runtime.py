@@ -125,6 +125,8 @@ _ALLOWED_MEDIA_EXTS = {
     ".wav",
     ".m4a",
     ".flac",
+    ".opus",
+    ".log",
     ".mp4",
     ".webm",
     ".mov",
@@ -159,6 +161,8 @@ _MEDIA_EXT_MIME_MAP = {
     ".wav": "audio/wav",
     ".m4a": "audio/mp4",
     ".flac": "audio/flac",
+    ".opus": "audio/ogg",
+    ".log": "text/plain",
     ".mp4": "video/mp4",
     ".webm": "video/webm",
     ".mov": "video/quicktime",
@@ -1047,13 +1051,22 @@ class HermesRuntime(RuntimeBase):
             if self.runtime_runner_client is not None
             else str(workspace_path)
         )
+        from hermeshq.services.chat_media import attachment_context
+
+        media_tools = enabled_toolsets
+        if not media_tools and perfil_de_acceso_completo(agent.runtime_profile):
+            media_tools = ["file", "vision", "hermeshq_audio"]
+        media_context = await attachment_context(
+            self.session_factory, agent, _task_meta, workspace_path, media_tools, disabled_toolsets
+        )
         payload = {
             "task_id": str(task.id),
             "prompt": self._prompt_with_notices(
                 self._prompt_with_previous_files(task.prompt, workspace_path, conversation_history, task.metadata_json),
                 task.metadata_json,
                 workspace_path,
-            ),
+            )
+            + media_context,
             "system_override": task.system_override,
             "model": effective_model,
             "provider": runtime_provider,
@@ -1410,6 +1423,14 @@ class HermesRuntime(RuntimeBase):
                 logger.warning("%s: extracción interna de datos, adjunto descartado: %s", log_prefix, file_path_str)
                 return None
             resolved = str(file_path.resolve())
+            if _task_meta.get("source") == "agent_conversation" and file_path.resolve().parent == uploads_dir.resolve():
+                if not any(
+                    file_path.resolve() == (workspace_path / item["path"]).resolve()
+                    for item in _task_meta.get("attachments", [])
+                    if isinstance(item, dict) and item.get("path")
+                ):
+                    logger.warning("Not returning an upload outside the current turn")
+                    return None
             if resolved in _collected_by_source:
                 return _collected_by_source[resolved]
 

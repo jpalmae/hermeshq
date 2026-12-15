@@ -259,7 +259,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Conversation Files */
+        get: operations["conversation_files_api_agents__agent_id__attachments_get"];
         put?: never;
         /**
          * Upload Attachment
@@ -291,6 +292,23 @@ export interface paths {
          * @description Delete an attachment by file_id.
          */
         delete: operations["delete_attachment_api_agents__agent_id__attachments__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/attachments/{file_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Attachment */
+        get: operations["preview_attachment_api_agents__agent_id__attachments__file_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9148,6 +9166,43 @@ export interface operations {
             };
         };
     };
+    conversation_files_api_agents__agent_id__attachments_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     upload_attachment_api_agents__agent_id__attachments_post: {
         parameters: {
             query?: never;
@@ -9240,6 +9295,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttachmentDeleteRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_attachment_api_agents__agent_id__attachments__file_id__preview_get: {
+        parameters: {
+            query?: {
+                thumbnail?: boolean;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+                file_id: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -17812,7 +17903,9 @@ export interface operations {
     };
     voice_config_api_voice_config_get: {
         parameters: {
-            query?: never;
+            query?: {
+                agent_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -17843,7 +17936,9 @@ export interface operations {
     };
     speech_to_text_api_voice_stt_post: {
         parameters: {
-            query?: never;
+            query?: {
+                agent_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -17878,7 +17973,9 @@ export interface operations {
     };
     text_to_speech_api_voice_tts_post: {
         parameters: {
-            query?: never;
+            query?: {
+                agent_id?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {

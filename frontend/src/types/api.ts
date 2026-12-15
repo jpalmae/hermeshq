@@ -431,6 +431,7 @@ export interface IntegrationDraftPublishResult {
 export interface Task {
   id: string;
   agent_id: string;
+  created_by_user_id?: string | null;
   title: string | null;
   prompt: string;
   status: TaskStatus;

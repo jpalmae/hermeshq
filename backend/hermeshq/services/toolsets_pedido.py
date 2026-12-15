@@ -171,6 +171,10 @@ def seleccion_progresiva_detallada(task, enabled_toolsets: list[str] | None, his
     pedido = getattr(task, "prompt", "") or ""
     contexto = _pedidos_recientes(historial)
     texto = _normalizar(f"{pedido}\n{contexto}" if contexto else pedido)
+    if metadata.get("web_media_verified"):
+        texto += " archivos adjuntos " + " ".join(
+            f"{item['media_type']} {item['path']}" for item in metadata.get("attachments", [])
+        )
     elegidos = _productos_del_pedido(texto) | integraciones_usadas(historial)
     elegidos |= {t for t, patron in SENALES_NUCLEO.items() if re.search(patron, texto)}
     if metadata.get("background_job") or metadata.get("source") == "background_job":

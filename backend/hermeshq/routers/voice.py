@@ -8,11 +8,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hermeshq.core.rate_limit import RateLimiter
-from hermeshq.core.security import get_current_user
+from hermeshq.core.security import ensure_agent_access, get_current_user
 from hermeshq.database import get_db_session
 from hermeshq.models.user import User
 from hermeshq.services.voice import (
     DEFAULT_PIPER_VOICE,
+    agent_voice_engine,
     piper_model,
     resolve_active_voice_engine,
     synthesize,
@@ -35,13 +36,23 @@ class TTSRequest(BaseModel):
     voice: str | None = None
 
 
+async def _engine(db, user, agent_id):
+    if agent_id is None:
+        return await resolve_active_voice_engine(db)
+    agent = await ensure_agent_access(db, user, agent_id)
+    if agent.runtime_type != "hermes":
+        raise HTTPException(status_code=404, detail="Agent voice unavailable")
+    return await agent_voice_engine(db, agent)
+
+
 @router.get("/voice/config")
 async def voice_config(
     db: AsyncSession = Depends(get_db_session),
     _user: User = Depends(get_current_user),
+    agent_id: str | None = None,
 ):
     """Return voice capabilities for the UI."""
-    engine, config = await resolve_active_voice_engine(db)
+    engine, config = await _engine(db, _user, agent_id)
 
     if engine is None:
         return {"engine": None, "stt": False, "tts": False, "voices": []}
@@ -82,6 +93,7 @@ async def speech_to_text(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db_session),
     user: User = Depends(get_current_user),
+    agent_id: str | None = None,
 ):
     """Transcribe an audio file to text."""
     _stt_limiter.check(user.id)
@@ -89,14 +101,14 @@ async def speech_to_text(
     if not content_type.startswith("audio/"):
         raise HTTPException(status_code=415, detail="Only audio files are accepted")
 
-    audio_bytes = await file.read()
+    audio_bytes = await file.read(MAX_AUDIO_BYTES + 1)
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=413, detail="Audio file too large (max 25 MB)")
     if len(audio_bytes) < 100:
         raise HTTPException(status_code=400, detail="Audio file is empty or too short")
     _stt_limiter.record(user.id)
 
-    engine, config = await resolve_active_voice_engine(db)
+    engine, config = await _engine(db, user, agent_id)
     if engine is None or str(config.get("stt_enabled", "true")).lower() != "true":
         raise HTTPException(status_code=503, detail="Voice engine not available")
 
@@ -118,20 +130,21 @@ async def text_to_speech(
     payload: TTSRequest,
     db: AsyncSession = Depends(get_db_session),
     user: User = Depends(get_current_user),
+    agent_id: str | None = None,
 ):
     """Synthesize text to speech audio."""
     _tts_limiter.check(user.id)
     if len(payload.text) > MAX_TTS_CHARS:
         raise HTTPException(status_code=400, detail=f"Text too long (max {MAX_TTS_CHARS} characters)")
 
-    engine, config = await resolve_active_voice_engine(db)
+    engine, config = await _engine(db, user, agent_id)
     if engine is None or str(config.get("tts_enabled", "true")).lower() != "true":
         raise HTTPException(status_code=503, detail="Voice engine not available")
 
     try:
         audio = await synthesize(
             payload.text,
-            voice=payload.voice,
+            voice=None if agent_id else payload.voice,
             engine=engine,
             config=config,
         )

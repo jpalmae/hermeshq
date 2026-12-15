@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getVoiceConfig, synthesizeText, transcribeAudio } from "../api/voice";
 
 export function useBuilderVoice(es: boolean, onText: (text: string) => void) {
-  const { data: config } = useQuery({ queryKey: ["voice-config"], queryFn: getVoiceConfig });
+  const { data: config } = useQuery({ queryKey: ["voice-config"], queryFn: () => getVoiceConfig() });
   const [status, setStatus] = useState<"idle" | "asking" | "recording" | "transcribing">("idle");
   const [error, setError] = useState("");
   const [readAloud, setReadAloud] = useState(false);
