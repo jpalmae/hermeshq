@@ -1,12 +1,18 @@
+import json
+from base64 import urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import http_ece
 import httpx
 import pytest
 from conftest import requires_database
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from hermeshq.models.aprobacion import Aprobacion
 from hermeshq.models.base import utcnow
@@ -48,6 +54,40 @@ async def accounts(db_session):
 @requires_database
 @pytest.mark.integration
 class TestMobile:
+    async def test_unifiedpush_only_publishes_encrypted_events_to_the_internal_relay(self, db_session, accounts):
+        alice, bob, _ = accounts
+        key = ec.generate_private_key(ec.SECP256R1())
+        public = key.public_key().public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+        secret = uuid4().bytes
+        prefs = dict(
+            binding=uuid4(),
+            language="es",
+            start=0,
+            end=0,
+            timezone="UTC",
+            p256dh=urlsafe_b64encode(public).decode().rstrip("="),
+            auth=urlsafe_b64encode(secret).decode().rstrip("="),
+        )
+        for invalid in ("ntfy:up123", "ntfy:up0123456789ab/path", "https://example.org/up0123456789ab"):
+            with pytest.raises(ValidationError):
+                mobile.Device(token=invalid, **prefs)
+        payload = mobile.Device(token="ntfy:up0123456789ab", **prefs)
+        await mobile.register(payload, alice, db_session)
+        with pytest.raises(HTTPException) as err:
+            await mobile.test_notification(payload.binding, bob, db_session)
+        assert err.value.status_code == 404
+        device = await db_session.get(MobileDevice, payload.token)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda req: httpx.Response(200))) as client:
+            client.post = AsyncMock(wraps=client.post)
+            await notifications.publish_ntfy(client, device, "approval", "ref-1")
+            url = client.post.call_args.args[0]
+            ciphertext = client.post.call_args.kwargs["content"]
+        assert url == "http://ntfy:8080/up0123456789ab?up=1"
+        assert b"ref-1" not in ciphertext
+        data = json.loads(http_ece.decrypt(ciphertext, private_key=key, auth_secret=secret, version="aes128gcm"))
+        assert data["kind"] == "approval" and data["ref"] == "ref-1" and data["binding"] == str(payload.binding)
+        assert "token" not in data and "auth" not in data and "p256dh" not in data
+
     async def test_retry_is_bound_to_request_and_account(self, db_session, accounts):
         alice, bob, agent = accounts
         submit = AsyncMock()

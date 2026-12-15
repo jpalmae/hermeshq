@@ -2471,6 +2471,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mobile/device/{binding}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test Notification */
+        post: operations["test_notification_api_mobile_device__binding__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mobile/inbox": {
         parameters: {
             query?: never;
@@ -6042,6 +6059,8 @@ export interface components {
         };
         /** Device */
         Device: {
+            /** Auth */
+            auth?: string | null;
             /**
              * Binding
              * Format: uuid
@@ -6059,6 +6078,8 @@ export interface components {
              * @enum {string}
              */
             language: "es" | "en";
+            /** P256Dh */
+            p256dh?: string | null;
             /** Start */
             start: number;
             /** Timezone */
@@ -14519,6 +14540,41 @@ export interface operations {
         };
     };
     unregister_api_mobile_device__binding__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                binding: string;
+            };
+            cookie?: {
+                hermeshq_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_notification_api_mobile_device__binding__test_post: {
         parameters: {
             query?: never;
             header?: never;
