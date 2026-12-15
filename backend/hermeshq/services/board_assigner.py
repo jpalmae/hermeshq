@@ -95,6 +95,7 @@ async def assign(db: AsyncSession, task: BoardTask, agent: Agent, avisos: Avisos
         agent_id=agent.id,
         source_agent_id=task.created_by_agent_id,
         created_by_user_id=task.created_by_user_id,
+        priority=task.priority,
         title=f"[Tablero #{task.number}] {task.title}"[:512],
         prompt=board.build_prompt(task, canal, dependencias, await board.posts_of(db, task.id)),
         metadata_json={"board_task_id": task.id, "title": task.title},
@@ -148,8 +149,12 @@ async def assign_ready(db: AsyncSession, max_per_tick: int, avisos: Avisos | Non
         pool = await candidates(db, task.channel_id)
         if not pool:
             continue
-        await assign(db, task, pool[0][0], avisos)
-        creadas = True
+        for agent, _ in pool:
+            locked = await db.scalar(select(Agent.id).where(Agent.id == agent.id).with_for_update(skip_locked=True))
+            if locked and any(a.id == locked for a, _ in await candidates(db, task.channel_id)):
+                await assign(db, task, agent, avisos)
+                creadas = True
+                break
     return creadas
 
 

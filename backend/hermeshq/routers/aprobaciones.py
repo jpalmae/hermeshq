@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hmac
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -69,6 +70,7 @@ public_router = APIRouter(prefix="/api/public/chat/aprobaciones")
 
 
 class DecisionWeb(BaseModel):
+    canal: Literal["web", "mobile_app"] = "web"
     huella: str = Field(min_length=64, max_length=64)
     conversacion_id: str = Field(min_length=1, max_length=255)
 
@@ -107,7 +109,7 @@ async def ver(
 
 async def _decidir_web(approval_id: str, aprobar: bool, cuerpo: DecisionWeb, user: User, db: AsyncSession) -> dict:
     try:
-        aprob = await ac.decidir(db, approval_id, aprobar, user.id, "web", cuerpo.huella, cuerpo.conversacion_id)
+        aprob = await ac.decidir(db, approval_id, aprobar, user.id, cuerpo.canal, cuerpo.huella, cuerpo.conversacion_id)
     except ac.ErrorAprobacion as exc:
         raise _http(exc)
     return ac.resumen(aprob)

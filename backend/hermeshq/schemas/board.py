@@ -66,6 +66,7 @@ class BoardUserRead(ORMModel):
 
 
 class BoardTaskCreate(BaseModel):
+    agent_id: str | None = Field(default=None, min_length=1, max_length=36)
     title: str = Field(min_length=1, max_length=512)
     body: str = Field(default="", max_length=32000)
     priority: int = Field(default=5, ge=0, le=9)

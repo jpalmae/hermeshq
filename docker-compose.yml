@@ -46,6 +46,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://hermeshq:hermeshq@postgres:5432/hermeshq}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env}
       FERNET_KEY: ${FERNET_KEY:?FERNET_KEY must be set in .env}
+      EXPO_PUSH_ACCESS_TOKEN: ${EXPO_PUSH_ACCESS_TOKEN:-}
       DEBUG: ${DEBUG:-false}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-3600}

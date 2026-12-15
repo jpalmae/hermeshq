@@ -16,7 +16,7 @@ COLUMNAS_NUEVAS = {
     "public_chat_notifications": ("bot_channel_id", "recipient_external_id", "recipient_aad_object_id", "origin"),
 }
 HEAD_ANTERIOR = "e1a2b3c4d5f2"
-HEAD = "a5d829bc310f"
+HEAD = "bc58da3ea927"
 
 
 async def _en_head_anterior_con_datos(url, tmp_path) -> None:

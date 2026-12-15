@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     oidc_provider_login_url_microsoft: str | None = None
 
     resend_api_key: str | None = None
+    expo_push_access_token: str = Field(default="", repr=False, exclude=True)
     from_email: str | None = None
     from_name: str | None = None
     public_base_url: str | None = None

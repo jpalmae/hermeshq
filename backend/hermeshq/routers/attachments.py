@@ -12,7 +12,7 @@ from pathlib import Path
 import aiofiles
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import Text, cast, func, or_, select
+from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hermeshq.core.security import ensure_agent_access, get_current_user, is_admin
@@ -25,7 +25,7 @@ from hermeshq.schemas.attachment import AttachmentDeleteRead, AttachmentUploadRe
 from hermeshq.services.chat_media import preview, safe_upload, sanitized_filename
 from hermeshq.services.delegacion_entre_usuarios import es_cuenta_de_servicio
 from hermeshq.services.metadata_cliente import MAX_ADJUNTOS
-from hermeshq.services.task_visibility import task_visibility_clause
+from hermeshq.services.task_visibility import personal_chat_clause, task_visibility_clause
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/agents", tags=["attachments"])
@@ -258,7 +258,7 @@ async def validate_task_files(db, manager, user, agent_id: str, metadata: dict, 
             size=path.stat().st_size,
             media_type=await asyncio.to_thread(_media_type, path),
         )
-    if metadata.get("conversation") and metadata.get("source") in ("agent_conversation", "web"):
+    if metadata.get("conversation") and metadata.get("source") in ("agent_conversation", "web", "mobile_app"):
         metadata["web_media_verified"] = True
 
 
@@ -284,12 +284,7 @@ async def conversation_files(
             select(Task.id, Task.queued_at, md)
             .where(
                 Task.agent_id == agent_id,
-                task_visibility_clause(current_user.id),
-                md["conversation"].as_boolean().is_(True),
-                func.coalesce(md["source"].as_string(), "web").in_(("agent_conversation", "web")),
-                func.coalesce(md["thread_user_id"].as_string(), current_user.id) == current_user.id,
-                md["scheduled_task_id"].as_string().is_(None),
-                md["board_task_id"].as_string().is_(None),
+                personal_chat_clause(current_user.id),
                 or_(md["attachments"].as_string().is_not(None), md["response_attachments"].as_string().is_not(None)),
             )
             .order_by(Task.queued_at.desc(), Task.id.desc())

@@ -46,6 +46,7 @@ from hermeshq.routers import (
     mcp_access,
     mcp_server,
     messaging_channels,
+    mobile,
     nodes,
     oidc_admin,
     permission_policies,
@@ -88,6 +89,7 @@ from hermeshq.services.hermes_installation import HermesInstallationManager
 from hermeshq.services.hermes_runtime import HermesRuntime
 from hermeshq.services.hermes_version_manager import HermesVersionManager
 from hermeshq.services.instance_backup import InstanceBackupService
+from hermeshq.services.mobile import push_loop
 from hermeshq.services.permission_enforcer import PermissionEnforcer
 from hermeshq.services.provider_catalog import BUILTIN_PROVIDERS, normalize_runtime_provider, seed_provider_defaults
 from hermeshq.services.pty_manager import PTYManager
@@ -465,10 +467,14 @@ async def lifespan(app: FastAPI):
                 logger.exception("barrido de aprobaciones fallido")
 
     app.state._cleanup_task = asyncio.create_task(_periodic_cleanup())
+    mobile_notifications = asyncio.create_task(push_loop(AsyncSessionLocal))
 
     yield
 
     app.state._cleanup_task.cancel()
+    mobile_notifications.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await mobile_notifications
     with contextlib.suppress(asyncio.CancelledError):
         await app.state._cleanup_task
     await app.state.board_assigner.stop()
@@ -526,6 +532,7 @@ app.include_router(managed_integrations.router, prefix=settings.api_prefix)
 app.include_router(mcp_access.router, prefix=settings.api_prefix)
 app.include_router(agents.router, prefix=settings.api_prefix)
 app.include_router(tasks.router, prefix=settings.api_prefix)
+app.include_router(mobile.router, prefix=settings.api_prefix)
 app.include_router(aprobaciones.user_router, prefix=settings.api_prefix)
 app.include_router(aprobaciones.internal_router, prefix=settings.api_prefix)
 app.include_router(aprobaciones.public_router)
